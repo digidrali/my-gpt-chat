@@ -2,6 +2,7 @@ import os
 import json
 import uuid
 import base64
+import re
 from datetime import datetime
 import streamlit as st
 from dotenv import load_dotenv
@@ -11,8 +12,8 @@ from google.genai import types
 
 load_dotenv()
 
-CHATS_DIR = "chats"
-os.makedirs(CHATS_DIR, exist_ok=True)
+BASE_CHATS_DIR = "chats"
+os.makedirs(BASE_CHATS_DIR, exist_ok=True)
 
 st.set_page_config(
     page_title="Multi-LLM Chat (Groq & Gemini)",
@@ -20,12 +21,28 @@ st.set_page_config(
     layout="centered"
 )
 
+# 1. Initialize session state user_id
+if "user_id" not in st.session_state:
+    st.session_state.user_id = str(uuid.uuid4())
+
+def sanitize_user_id(raw_id: str) -> str:
+    cleaned = re.sub(r'[^a-zA-Z0-9\-_]', '', raw_id)
+    return cleaned if cleaned else str(uuid.uuid4())
+
+def get_user_chats_dir() -> str:
+    current_uid = st.session_state.get("user_id", "default")
+    safe_uid = sanitize_user_id(current_uid)
+    user_dir = os.path.join(BASE_CHATS_DIR, safe_uid)
+    os.makedirs(user_dir, exist_ok=True)
+    return user_dir
+
 def get_chats_list():
     chats = []
-    if os.path.exists(CHATS_DIR):
-        for filename in os.listdir(CHATS_DIR):
+    user_dir = get_user_chats_dir()
+    if os.path.exists(user_dir):
+        for filename in os.listdir(user_dir):
             if filename.endswith(".json"):
-                path = os.path.join(CHATS_DIR, filename)
+                path = os.path.join(user_dir, filename)
                 try:
                     with open(path, "r", encoding="utf-8") as f:
                         data = json.load(f)
@@ -41,7 +58,8 @@ def get_chats_list():
     return chats
 
 def save_chat(chat_id, title, messages):
-    path = os.path.join(CHATS_DIR, f"{chat_id}.json")
+    user_dir = get_user_chats_dir()
+    path = os.path.join(user_dir, f"{chat_id}.json")
     created_at = datetime.now().isoformat()
     if os.path.exists(path):
         try:
@@ -61,9 +79,21 @@ def save_chat(chat_id, title, messages):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 def delete_chat_file(chat_id):
-    path = os.path.join(CHATS_DIR, f"{chat_id}.json")
+    user_dir = get_user_chats_dir()
+    path = os.path.join(user_dir, f"{chat_id}.json")
     if os.path.exists(path):
         os.remove(path)
+
+def get_current_chat_title():
+    user_dir = get_user_chats_dir()
+    path = os.path.join(user_dir, f"{st.session_state.current_chat_id}.json")
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f).get("title", "Новый чат")
+        except Exception:
+            pass
+    return "Новый чат"
 
 if "current_chat_id" not in st.session_state:
     chats = get_chats_list()
@@ -77,7 +107,8 @@ if "current_chat_id" not in st.session_state:
         save_chat(new_id, "Новый чат", [])
 
 if "messages" not in st.session_state:
-    path = os.path.join(CHATS_DIR, f"{st.session_state.current_chat_id}.json")
+    user_dir = get_user_chats_dir()
+    path = os.path.join(user_dir, f"{st.session_state.current_chat_id}.json")
     if os.path.exists(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -88,21 +119,51 @@ if "messages" not in st.session_state:
     else:
         st.session_state.messages = []
 
-def get_current_chat_title():
-    path = os.path.join(CHATS_DIR, f"{st.session_state.current_chat_id}.json")
-    if os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f).get("title", "Новый чат")
-        except Exception:
-            pass
-    return "Новый чат"
-
 
 
 
 # Sidebar Configuration
 with st.sidebar:
+    # 1. Top of left sidebar: user profile / login field
+    st.header("👤 Профиль")
+
+    def on_user_id_change():
+        raw_val = st.session_state.get("user_id_input", st.session_state.user_id)
+        clean_val = sanitize_user_id(raw_val)
+        if clean_val != st.session_state.user_id:
+            st.session_state.user_id = clean_val
+            chats = get_chats_list()
+            if chats:
+                st.session_state.current_chat_id = chats[0]["id"]
+                st.session_state.messages = chats[0]["messages"]
+            else:
+                new_id = str(uuid.uuid4())
+                st.session_state.current_chat_id = new_id
+                st.session_state.messages = []
+                save_chat(new_id, "Новый чат", [])
+
+    user_id_input_val = st.text_input(
+        "Ваш логин / код профиля",
+        value=st.session_state.user_id,
+        key="user_id_input",
+        on_change=on_user_id_change,
+        help="Введите ваш уникальный логин или код профиля для изоляции чатов"
+    )
+
+    sanitized_input = sanitize_user_id(user_id_input_val)
+    if sanitized_input != st.session_state.user_id:
+        st.session_state.user_id = sanitized_input
+        chats = get_chats_list()
+        if chats:
+            st.session_state.current_chat_id = chats[0]["id"]
+            st.session_state.messages = chats[0]["messages"]
+        else:
+            new_id = str(uuid.uuid4())
+            st.session_state.current_chat_id = new_id
+            st.session_state.messages = []
+            save_chat(new_id, "Новый чат", [])
+
+    st.markdown("---")
     st.header("📂 Мои чаты")
 
     if st.button("➕ Новый чат", use_container_width=True):
@@ -161,20 +222,33 @@ with st.sidebar:
         except Exception:
             pass
 
-    groq_api_key_input = st.text_input(
-        "Groq API Key",
-        value=env_groq_key,
-        type="password",
-        help="Введите ключ Groq API (или задайте в .env)"
-    )
-    gemini_api_key_input = st.text_input(
-        "Gemini API Key",
-        value=env_gemini_key,
-        type="password",
-        help="Введите ключ Google Gemini API (или задайте в .env)"
-    )
+    # Conditionally show API key input fields only if they are not already loaded from environment/secrets
+    has_missing_keys = not env_groq_key or not env_gemini_key
+    if has_missing_keys:
+        st.subheader("🔑 API Ключи")
+        if not env_groq_key:
+            groq_api_key_input = st.text_input(
+                "Groq API Key",
+                value="",
+                type="password",
+                help="Введите ключ Groq API (или задайте в .env / st.secrets)"
+            )
+        else:
+            groq_api_key_input = env_groq_key
 
-    st.divider()
+        if not env_gemini_key:
+            gemini_api_key_input = st.text_input(
+                "Gemini API Key",
+                value="",
+                type="password",
+                help="Введите ключ Google Gemini API (или задайте в .env / st.secrets)"
+            )
+        else:
+            gemini_api_key_input = env_gemini_key
+        st.divider()
+    else:
+        groq_api_key_input = env_groq_key
+        gemini_api_key_input = env_gemini_key
 
     # Provider and Model selection
     provider = st.selectbox(
