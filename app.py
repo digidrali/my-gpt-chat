@@ -1,3 +1,4 @@
+import hashlib
 import os
 import json
 import uuid
@@ -6,6 +7,7 @@ import re
 from datetime import datetime
 import streamlit as st
 from dotenv import load_dotenv
+from supabase import create_client, Client
 from groq import Groq
 from google import genai
 from google.genai import types
@@ -21,18 +23,96 @@ st.set_page_config(
     layout="centered"
 )
 
-# 1. Initialize session state user_id
-if "user_id" not in st.session_state:
-    st.session_state.user_id = str(uuid.uuid4())
+# Supabase Initialization
+SUPABASE_URL = os.getenv("SUPABASE_URL", "")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")
+if not SUPABASE_URL:
+    try:
+        SUPABASE_URL = st.secrets.get("SUPABASE_URL", "")
+    except Exception:
+        pass
+if not SUPABASE_KEY:
+    try:
+        SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "")
+    except Exception:
+        pass
 
-def sanitize_user_id(raw_id: str) -> str:
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY) if SUPABASE_URL and SUPABASE_KEY else None
+
+# Authentication check (Requirement 1)
+if "user" not in st.session_state or not st.session_state["user"]:
+    st.markdown("<h1 style='text-align: center;'>💬 Многомодельный ИИ Чат</h1>", unsafe_allow_html=True)
+    st.markdown("<p style='text-align: center;'>Пожалуйста, войдите в систему или зарегистрируйтесь</p>", unsafe_allow_html=True)
+    
+    col1, col2, col3 = st.columns([1, 2, 1])
+    with col2:
+        tab_login, tab_register = st.tabs(["Вход", "Регистрация"])
+        
+        with tab_login:
+            st.subheader("Вход в систему")
+            login_user = st.text_input("Логин", key="login_username")
+            login_pass = st.text_input("Пароль", type="password", key="login_password")
+            if st.button("Войти", use_container_width=True):
+                if not login_user or not login_pass:
+                    st.error("Заполните все поля")
+                elif not supabase:
+                    st.error("Не настроено подключение к Supabase (SUPABASE_URL / SUPABASE_KEY)")
+                else:
+                    try:
+                        # Requirement 3: Check username and password hash in users table
+                        resp = supabase.table("users").select("*").eq("username", login_user).execute()
+                        users_found = resp.data
+                        if not users_found:
+                            st.error("Пользователь с таким логином не найден")
+                        else:
+                            user_record = users_found[0]
+                            expected_hash = user_record.get("password_hash")
+                            entered_hash = hashlib.sha256(login_pass.encode()).hexdigest()
+                            if entered_hash == expected_hash:
+                                st.session_state["user"] = login_user
+                                st.success("Успешный вход!")
+                                st.rerun()
+                            else:
+                                st.error("Неверный пароль")
+                    except Exception as e:
+                        st.error(f"Ошибка при авторизации: {e}")
+
+        with tab_register:
+            st.subheader("Регистрация аккаунта")
+            reg_user = st.text_input("Логин", key="reg_username")
+            reg_pass = st.text_input("Пароль", type="password", key="reg_password")
+            reg_pass_confirm = st.text_input("Подтвердите пароль", type="password", key="reg_password_confirm")
+            if st.button("Зарегистрироваться", use_container_width=True):
+                if not reg_user or not reg_pass:
+                    st.error("Заполните все поля")
+                elif reg_pass != reg_pass_confirm:
+                    st.error("Пароли не совпадают")
+                elif not supabase:
+                    st.error("Не настроено подключение к Supabase (SUPABASE_URL / SUPABASE_KEY)")
+                else:
+                    try:
+                        # Requirement 2: Check if username is taken in users table
+                        resp = supabase.table("users").select("*").eq("username", reg_user).execute()
+                        if resp.data:
+                            st.error("Логин уже занят")
+                        else:
+                            # Requirement 2: Hash password with hashlib.sha256(password.encode()).hexdigest() and save to users (username, password_hash)
+                            pw_hash = hashlib.sha256(reg_pass.encode()).hexdigest()
+                            supabase.table("users").insert({"username": reg_user, "password_hash": pw_hash}).execute()
+                            st.success("Регистрация успешна! Теперь вы можете войти на вкладке «Вход».")
+                    except Exception as e:
+                        st.error(f"Ошибка при регистрации: {e}")
+
+    st.stop()
+
+def sanitize_username(raw_id: str) -> str:
     cleaned = re.sub(r'[^a-zA-Z0-9\-_]', '', raw_id)
-    return cleaned if cleaned else str(uuid.uuid4())
+    return cleaned if cleaned else "default"
 
 def get_user_chats_dir() -> str:
-    current_uid = st.session_state.get("user_id", "default")
-    safe_uid = sanitize_user_id(current_uid)
-    user_dir = os.path.join(BASE_CHATS_DIR, safe_uid)
+    current_user = st.session_state.get("user", "default")
+    safe_user = sanitize_username(current_user)
+    user_dir = os.path.join(BASE_CHATS_DIR, safe_user)
     os.makedirs(user_dir, exist_ok=True)
     return user_dir
 
@@ -124,44 +204,16 @@ if "messages" not in st.session_state:
 
 # Sidebar Configuration
 with st.sidebar:
-    # 1. Top of left sidebar: user profile / login field
+    # 4. Profile block: display current login and Logout button
     st.header("👤 Профиль")
-
-    def on_user_id_change():
-        raw_val = st.session_state.get("user_id_input", st.session_state.user_id)
-        clean_val = sanitize_user_id(raw_val)
-        if clean_val != st.session_state.user_id:
-            st.session_state.user_id = clean_val
-            chats = get_chats_list()
-            if chats:
-                st.session_state.current_chat_id = chats[0]["id"]
-                st.session_state.messages = chats[0]["messages"]
-            else:
-                new_id = str(uuid.uuid4())
-                st.session_state.current_chat_id = new_id
-                st.session_state.messages = []
-                save_chat(new_id, "Новый чат", [])
-
-    user_id_input_val = st.text_input(
-        "Ваш логин / код профиля",
-        value=st.session_state.user_id,
-        key="user_id_input",
-        on_change=on_user_id_change,
-        help="Введите ваш уникальный логин или код профиля для изоляции чатов"
-    )
-
-    sanitized_input = sanitize_user_id(user_id_input_val)
-    if sanitized_input != st.session_state.user_id:
-        st.session_state.user_id = sanitized_input
-        chats = get_chats_list()
-        if chats:
-            st.session_state.current_chat_id = chats[0]["id"]
-            st.session_state.messages = chats[0]["messages"]
-        else:
-            new_id = str(uuid.uuid4())
-            st.session_state.current_chat_id = new_id
-            st.session_state.messages = []
-            save_chat(new_id, "Новый чат", [])
+    st.markdown(f"**Логин:** `{st.session_state.get('user', '')}`")
+    if st.button("🚪 Выйти", use_container_width=True):
+        st.session_state["user"] = None
+        if "current_chat_id" in st.session_state:
+            del st.session_state["current_chat_id"]
+        if "messages" in st.session_state:
+            del st.session_state["messages"]
+        st.rerun()
 
     st.markdown("---")
     st.header("📂 Мои чаты")
