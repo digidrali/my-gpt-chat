@@ -510,95 +510,30 @@ if "messages" not in st.session_state:
 
 
 
-# Sidebar Configuration
-with st.sidebar:
-    # 4. Profile block: display current login and Logout button (Requirement 5)
-    st.header("👤 Профиль")
-    st.markdown(f"**Логин:** `{st.session_state.get('user', '')}`")
-    if st.button("🚪 Выйти", use_container_width=True):
-        st.session_state["user"] = None
-        st.query_params.clear()
-        if "current_chat_id" in st.session_state:
-            del st.session_state["current_chat_id"]
-        if "messages" in st.session_state:
-            del st.session_state["messages"]
-        st.rerun()
+# Model & API keys initialization
+env_groq_key = os.getenv("GROQ_API_KEY", "")
+if not env_groq_key:
+    try:
+        env_groq_key = st.secrets.get("GROQ_API_KEY", "") or st.secrets["GROQ_API_KEY"]
+    except Exception:
+        pass
 
-    st.markdown("---")
-    st.header("📂 Мои чаты")
+env_gemini_key = os.getenv("GEMINI_API_KEY", "")
+if not env_gemini_key:
+    try:
+        env_gemini_key = st.secrets.get("GEMINI_API_KEY", "") or st.secrets["GEMINI_API_KEY"]
+    except Exception:
+        pass
 
-    if st.button("➕ Новый чат", use_container_width=True):
-        new_id = str(uuid.uuid4())
-        st.session_state.current_chat_id = new_id
-        st.session_state.messages = []
-        save_chat(new_id, "Новый чат", [])
-        st.rerun()
+groq_api_key_input = env_groq_key if env_groq_key else st.session_state.get("groq_key", "")
+gemini_api_key_input = env_gemini_key if env_gemini_key else st.session_state.get("gemini_key", "")
 
-    st.markdown("---")
-
-    # Display list of chats
-    chats_list = get_chats_list()
-    for chat in chats_list:
-        c_id = chat["id"]
-        c_title = chat["title"]
-        is_active = (c_id == st.session_state.current_chat_id)
-        
-        col1, col2 = st.columns([0.8, 0.2])
-        with col1:
-            btn_label = f"▶ {c_title}" if is_active else c_title
-            if st.button(btn_label, key=f"chat_btn_{c_id}", use_container_width=True):
-                st.session_state.current_chat_id = c_id
-                st.session_state.messages = chat["messages"]
-                st.rerun()
-        with col2:
-            if st.button("🗑️", key=f"del_btn_{c_id}", help="Удалить чат"):
-                delete_chat_file(c_id)
-                if st.session_state.current_chat_id == c_id:
-                    remaining_chats = get_chats_list()
-                    if remaining_chats:
-                        st.session_state.current_chat_id = remaining_chats[0]["id"]
-                        st.session_state.messages = remaining_chats[0]["messages"]
-                    else:
-                        new_id = str(uuid.uuid4())
-                        st.session_state.current_chat_id = new_id
-                        st.session_state.messages = []
-                        save_chat(new_id, "Новый чат", [])
-                st.rerun()
-
-    st.markdown("---")
-    
-    # Cleanup: API keys check and initialization (used across app)
-    env_groq_key = os.getenv("GROQ_API_KEY", "")
-    if not env_groq_key:
-        try:
-            env_groq_key = st.secrets.get("GROQ_API_KEY", "") or st.secrets["GROQ_API_KEY"]
-        except Exception:
-            pass
-
-    env_gemini_key = os.getenv("GEMINI_API_KEY", "")
-    if not env_gemini_key:
-        try:
-            env_gemini_key = st.secrets.get("GEMINI_API_KEY", "") or st.secrets["GEMINI_API_KEY"]
-        except Exception:
-            pass
-
-    groq_api_key_input = env_groq_key if env_groq_key else st.session_state.get("groq_key", "")
-    gemini_api_key_input = env_gemini_key if env_gemini_key else st.session_state.get("gemini_key", "")
-
-    ai_provider = st.session_state.get("ai_provider", "Gemini")
-    if ai_provider == "Gemini":
-        model_name = st.session_state.get("gemini_model", "gemini-3.5-flash-lite")
-    else:
-        model_name = st.session_state.get("groq_model", "meta-llama/llama-4-scout-17b-16e-instruct")
-
-    st.markdown("---")
-
-    # Clear chat history button for current chat
-    if st.button("🧹 Очистить текущий чат", use_container_width=True):
-        st.session_state.messages = []
-        current_title = get_current_chat_title()
-        save_chat(st.session_state.current_chat_id, current_title, [])
-        st.rerun()
+ai_provider = st.session_state.get("ai_provider", "Gemini")
+provider = ai_provider
+if ai_provider == "Gemini":
+    model_name = st.session_state.get("gemini_model", "gemini-3.5-flash-lite")
+else:
+    model_name = st.session_state.get("groq_model", "meta-llama/llama-4-scout-17b-16e-instruct")
 
 
 # ==========================================
@@ -646,53 +581,65 @@ with top_col1:
             st.selectbox("Модель Groq", groq_models, index=gr_idx, key="groq_model")
 
 with top_col2:
-    if st.button("☰ Чаты", use_container_width=True):
-        pass
+    with st.popover("💬 Мои чаты", use_container_width=True):
+        st.subheader("👤 Профиль")
+        st.markdown(f"**Логин:** `{st.session_state.get('user', '')}`")
+        if st.button("🚪 Выйти", use_container_width=True):
+            st.session_state["user"] = None
+            st.query_params.clear()
+            if "current_chat_id" in st.session_state:
+                del st.session_state["current_chat_id"]
+            if "messages" in st.session_state:
+                del st.session_state["messages"]
+            st.rerun()
 
-# JS script to find and click the sidebar expansion button in parent.document when "☰ Чаты" is clicked
-st.components.v1.html("""
-<script>
-    function toggleSidebar() {
-        const doc = parent.document;
-        const selectors = [
-            '[data-testid="stExpandSidebarButton"]',
-            '[data-testid="collapsedControl"]',
-            'button[kind="header"]',
-            'header button',
-            '[data-testid="stHeader"] button'
-        ];
-        
-        let clicked = false;
-        for (const selector of selectors) {
-            const el = doc.querySelector(selector);
-            if (el) {
-                if (el.tagName === 'BUTTON') {
-                    el.click();
-                    clicked = true;
-                    break;
-                } else {
-                    const btn = el.querySelector('button');
-                    if (btn) {
-                        btn.click();
-                        clicked = true;
-                        break;
-                    }
-                }
-            }
-        }
-        
-        if (!clicked) {
-            const headerButtons = doc.querySelectorAll('header button, [data-testid="stHeader"] button');
-            if (headerButtons.length > 0) {
-                headerButtons[0].click();
-            }
-        }
-    }
-    toggleSidebar();
-</script>
-""", height=0)
+        st.markdown("---")
+        if st.button("➕ Новый чат", use_container_width=True):
+            new_id = str(uuid.uuid4())
+            st.session_state.current_chat_id = new_id
+            st.session_state.messages = []
+            save_chat(new_id, "Новый чат", [])
+            st.rerun()
 
-selected_quick_prompt = None
+        st.markdown("---")
+        st.header("📂 Мои чаты")
+
+        chats_list = get_chats_list()
+        for chat in chats_list:
+            c_id = chat["id"]
+            c_title = chat["title"]
+            is_active = (c_id == st.session_state.current_chat_id)
+            
+            col_chat1, col_chat2 = st.columns([0.8, 0.2])
+            with col_chat1:
+                btn_label = f"▶ {c_title}" if is_active else c_title
+                if st.button(btn_label, key=f"chat_btn_{c_id}", use_container_width=True):
+                    st.session_state.current_chat_id = c_id
+                    st.session_state.messages = chat["messages"]
+                    st.rerun()
+            with col_chat2:
+                if st.button("🗑️", key=f"del_btn_{c_id}", help="Удалить чат"):
+                    delete_chat_file(c_id)
+                    if st.session_state.current_chat_id == c_id:
+                        remaining_chats = get_chats_list()
+                        if remaining_chats:
+                            st.session_state.current_chat_id = remaining_chats[0]["id"]
+                            st.session_state.messages = remaining_chats[0]["messages"]
+                        else:
+                            new_id = str(uuid.uuid4())
+                            st.session_state.current_chat_id = new_id
+                            st.session_state.messages = []
+                            save_chat(new_id, "Новый чат", [])
+                    st.rerun()
+
+        st.markdown("---")
+        if st.button("🧹 Очистить текущий чат", use_container_width=True):
+            st.session_state.messages = []
+            current_title = get_current_chat_title()
+            save_chat(st.session_state.current_chat_id, current_title, [])
+            st.rerun()
+
+pending_quick_prompt = st.session_state.pop("pending_quick_prompt", None)
 
 if not st.session_state.messages:
     st.markdown("""
@@ -707,18 +654,18 @@ if not st.session_state.messages:
     
     with q_col1:
         if st.button("📐 Сметы и AutoCAD", use_container_width=True):
-            selected_quick_prompt = "Помоги с расчётом сметы, ведомостью объёмов работ или автоматизацией в AutoCAD. Спроси, какие исходные данные или чертежи у меня есть."
+            st.session_state["pending_quick_prompt"] = "Помоги с расчётом сметы, ведомостью объёмов работ или автоматизацией в AutoCAD. Спроси, какие исходные данные или чертежи у меня есть."
             st.rerun()
         if st.button("🎮 Сюжет и игра", use_container_width=True):
-            selected_quick_prompt = "Давай поработаем над разработкой игры: продумаем сюжет, диалоги, геймплей или механики. Спроси, над какой частью проекта мы сейчас работаем."
+            st.session_state["pending_quick_prompt"] = "Давай поработаем над разработкой игры: продумаем сюжет, диалоги, геймплей или механики. Спроси, над какой частью проекта мы сейчас работаем."
             st.rerun()
             
     with q_col2:
         if st.button("💻 Код и автоматизация", use_container_width=True):
-            selected_quick_prompt = "Помоги написать или разобрать скрипт на Python, AutoLISP или настроить автоматизацию задачи. Спроси, что именно нужно сделать."
+            st.session_state["pending_quick_prompt"] = "Помоги написать или разобрать скрипт на Python, AutoLISP или настроить автоматизацию задачи. Спроси, что именно нужно сделать."
             st.rerun()
         if st.button("📝 Текст и задачи", use_container_width=True):
-            selected_quick_prompt = "Помоги составить план, написать текст, письмо или перевести материал. Спроси, какая задача стоит перед мной."
+            st.session_state["pending_quick_prompt"] = "Помоги составить план, написать текст, письмо или перевести материал. Спроси, какая задача стоит перед мной."
             st.rerun()
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
@@ -751,8 +698,8 @@ prompt = st.chat_input(
     file_type=["png", "jpg", "jpeg", "webp", "wav", "mp3", "m4a", "ogg", "oga", "webm", "pdf", "xlsx", "xls", "docx", "txt", "csv", "py", "lsp", "json", "md"]
 )
 
-if selected_quick_prompt:
-    prompt = selected_quick_prompt
+if pending_quick_prompt:
+    prompt = pending_quick_prompt
 
 if prompt is not None:
     p_text = getattr(prompt, "text", None) if not isinstance(prompt, dict) else prompt.get("text", "")
@@ -966,11 +913,11 @@ if prompt is not None:
                         if m.get("attachments") and role == "user":
                             for att in m["attachments"]:
                                 try:
-                                    raw_bytes = base64.b64decode(att["data_b64"])
+                                    raw_bytes = base64.b64decode(att["data_b64"]) if att.get("data_b64") else b""
                                     mime = att["type"]
-                                    if att.get("is_image") or att.get("is_pdf"):
+                                    if att.get("is_image") and att.get("data_b64"):
                                         parts.append(types.Part.from_bytes(data=raw_bytes, mime_type=mime))
-                                    elif att.get("is_text"):
+                                    elif att.get("is_text") and att.get("data_b64"):
                                         text_str = raw_bytes.decode("utf-8", errors="ignore")
                                         parts.append(types.Part.from_text(text=f"\n[Файл: {att['name']}]\n{text_str}"))
                                 except Exception:
