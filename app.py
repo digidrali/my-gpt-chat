@@ -16,17 +16,24 @@ from google.genai import types
 load_dotenv()
 
 BASE_CHATS_DIR = "chats"
+SYSTEM_PROMPT = "Ты — Digidrali AI, персональный ИИ-помощник пользователя. Общайся как умный, надёжный и тактичный личный ассистент. Отвечай на русском языке, чётко, по делу и без лишней воды. Если задача сложная — разбивай ответ на понятные шаги или списки. Проявляй инициативу: в конце ответа при необходимости предлагай следующий логичный шаг или уточнение. Никогда не упоминай, что ты модель от Google, Groq или других компаний."
+
+
 os.makedirs(BASE_CHATS_DIR, exist_ok=True)
 
 st.set_page_config(
-    page_title="Multi-LLM Chat (Groq & Gemini)",
+    page_title="Digidrali AI",
     page_icon="💬",
     layout="centered"
 )
 
-# DeepSeek minimalist modern styling & Centered container
+# DeepSeek minimalist modern styling & Centered container & Hide streamlit header/footer
 st.markdown("""
 <style>
+    /* Hide standard top header, menu and footer while keeping sidebar toggle accessible */
+    #MainMenu {visibility: hidden;}
+    header[data-testid="stHeader"] {visibility: hidden;}
+    footer {visibility: hidden;}
     /* Main container and layout */
     .stMainBlockContainer {
         max-width: 800px;
@@ -113,6 +120,30 @@ st.markdown("""
     .uploaded-file-section {
         display: none;
     }
+
+    /* DeepSeek Quick Suggestion Buttons */
+    div.stButton > button {
+        background-color: #262626 !important;
+        border: 1px solid #3a3a3a !important;
+        border-radius: 14px !important;
+        color: #e5e5e5 !important;
+        text-align: left !important;
+        padding: 14px 16px !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        transition: background-color 0.2s ease, border-color 0.2s ease !important;
+        box-shadow: none !important;
+    }
+
+    div.stButton > button:hover {
+        background-color: #333333 !important;
+        border-color: #4a4a4a !important;
+        color: #ffffff !important;
+    }
+
+    div.stButton > button:active {
+        background-color: #383838 !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -162,8 +193,8 @@ if "user" not in st.session_state or not st.session_state["user"]:
 
 # Authentication check (Requirement 1)
 if "user" not in st.session_state or not st.session_state["user"]:
-    st.markdown("<h1 style='text-align: center;'>💬 Многомодельный ИИ Чат</h1>", unsafe_allow_html=True)
-    st.markdown("<p style='text-align: center;'>Пожалуйста, войдите в систему или зарегистрируйтесь</p>", unsafe_allow_html=True)
+    st.markdown("<h1 style='text-align: center;'>Digidrali AI</h1>", unsafe_allow_html=True)
+    st.markdown("<p style='text-align: center;'>Ваш персональный ИИ-помощник</p>", unsafe_allow_html=True)
     
     col1, col2, col3 = st.columns([1, 2, 1])
     with col2:
@@ -505,15 +536,6 @@ with st.sidebar:
 
     st.divider()
 
-    # System prompt
-    system_prompt = st.text_area(
-        "Системный промпт (роль ИИ)",
-        value="Ты полезный, вежливый и эрудированный ИИ-ассистент.",
-        help="Определяет поведение и характер ответов модели"
-    )
-
-    st.divider()
-
     # Clear chat history button for current chat
     if st.button("🧹 Очистить текущий чат", use_container_width=True):
         st.session_state.messages = []
@@ -521,8 +543,28 @@ with st.sidebar:
         save_chat(st.session_state.current_chat_id, current_title, [])
         st.rerun()
 
-st.title("💬 Веб-чат: Groq & Google Gemini")
-st.markdown("Общайтесь с моделями от Groq и Google в едином интерфейсе Streamlit в современном стиле DeepSeek.")
+st.title("Digidrali AI")
+st.markdown("Ваш персональный ИИ-помощник")
+
+# Quick suggestion buttons on empty welcome screen (DeepSeek style)
+selected_quick_prompt = None
+
+if not st.session_state.messages:
+    st.markdown("<div style='height: 16px;'></div>", unsafe_allow_html=True)
+    q_col1, q_col2 = st.columns(2, gap="medium")
+    
+    with q_col1:
+        if st.button("📐 Сметы и AutoCAD", use_container_width=True):
+            selected_quick_prompt = "Помоги с расчётом сметы, ведомостью объёмов работ или автоматизацией в AutoCAD. Спроси, какие исходные данные или чертежи у меня есть."
+        if st.button("🎮 Сюжет и игра", use_container_width=True):
+            selected_quick_prompt = "Давай поработаем над разработкой игры: продумаем сюжет, диалоги, геймплей или механики. Спроси, над какой частью проекта мы сейчас работаем."
+            
+    with q_col2:
+        if st.button("💻 Код и автоматизация", use_container_width=True):
+            selected_quick_prompt = "Помоги написать или разобрать скрипт на Python, AutoLISP или настроить автоматизацию задачи. Спроси, что именно нужно сделать."
+        if st.button("📝 Текст и задачи", use_container_width=True):
+            selected_quick_prompt = "Помоги составить план, написать текст, письмо или перевести материал. Спроси, какая задача стоит передо мной."
+    st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
 
 # Display existing chat messages
 for message in st.session_state.messages:
@@ -544,11 +586,14 @@ for message in st.session_state.messages:
 
 # Advanced unified chat input in DeepSeek style (st.chat_input with accept_file & accept_audio)
 prompt = st.chat_input(
-    "Напишите сообщение DeepSeek...",
+    "Напишите задачу или задайте вопрос...",
     accept_file=True,
     accept_audio=True,
     file_type=["wav", "mp3", "m4a", "ogg", "oga", "webm", "png", "jpg", "jpeg", "webp", "pdf", "txt", "py", "md", "csv", "json"]
 )
+
+if selected_quick_prompt:
+    prompt = selected_quick_prompt
 
 if prompt is not None:
     p_text = getattr(prompt, "text", None) if not isinstance(prompt, dict) else prompt.get("text", "")
@@ -712,8 +757,8 @@ if prompt is not None:
                     
                     # Construct messages including system prompt
                     messages_payload = []
-                    if system_prompt:
-                        messages_payload.append({"role": "system", "content": system_prompt})
+                    if SYSTEM_PROMPT:
+                        messages_payload.append({"role": "system", "content": SYSTEM_PROMPT})
                     
                     for m in st.session_state.messages:
                         messages_payload.append({"role": m["role"], "content": m["content"]})
@@ -770,9 +815,7 @@ if prompt is not None:
                             )
                         )
 
-                    config = types.GenerateContentConfig()
-                    if system_prompt:
-                        config.system_instruction = system_prompt
+                    config = types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT)
 
                     response_stream = client.models.generate_content_stream(
                         model=model_name,
