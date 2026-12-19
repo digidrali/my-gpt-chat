@@ -697,6 +697,8 @@ with st.sidebar:
         save_chat(st.session_state.current_chat_id, current_title, [])
         st.rerun()
 
+selected_quick_prompt = None
+
 if not st.session_state.messages:
     st.markdown("""
         <div class="digidrali-welcome">
