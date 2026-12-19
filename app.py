@@ -24,6 +24,71 @@ st.set_page_config(
     layout="centered"
 )
 
+# DeepSeek minimalist modern styling & Centered container
+st.markdown("""
+<style>
+    /* Main container and layout */
+    .stMainBlockContainer {
+        max-width: 800px;
+        margin: 0 auto;
+        padding-bottom: 120px;
+    }
+    
+    /* Global font and background styling */
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    /* Chat message styling */
+    .stChatMessage {
+        border-radius: 16px;
+        padding: 1rem;
+        margin-bottom: 1rem;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+        border: 1px solid rgba(0, 0, 0, 0.06);
+    }
+    
+    /* DeepSeek capsule chat input styling */
+    div.stChatInput {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 100%;
+        max-width: 760px;
+        padding: 0 16px;
+        z-index: 999999;
+    }
+
+    div.stChatInput > div {
+        border-radius: 28px !important;
+        border: 1px solid rgba(0, 0, 0, 0.12) !important;
+        background-color: #ffffff !important;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08) !important;
+        padding: 4px 12px !important;
+    }
+
+    div.stChatInput textarea {
+        border-radius: 24px !important;
+        background-color: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding-top: 10px !important;
+        padding-bottom: 10px !important;
+    }
+
+    div.stChatInput textarea:focus {
+        border: none !important;
+        box-shadow: none !important;
+    }
+
+    /* Hide standard file uploader since chat_input now handles files/audio */
+    .uploaded-file-section {
+        display: none;
+    }
+</style>
+""", unsafe_allow_html=True)
+
 # Supabase Initialization
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")
@@ -430,7 +495,7 @@ with st.sidebar:
         st.rerun()
 
 st.title("💬 Веб-чат: Groq & Google Gemini")
-st.markdown("Общайтесь с моделями от Groq и Google в едином интерфейсе Streamlit с поддержкой стриминга и прикрепления файлов/изображений.")
+st.markdown("Общайтесь с моделями от Groq и Google в едином интерфейсе Streamlit в современном стиле DeepSeek.")
 
 # Display existing chat messages
 for message in st.session_state.messages:
@@ -450,56 +515,124 @@ for message in st.session_state.messages:
                 except Exception:
                     st.markdown(f"📎 **Файл:** `{att.get('name', 'file')}`")
 
-# File uploader above chat input
-uploaded_files = st.file_uploader(
-    "📎 Прикрепить файлы и изображения",
-    type=["png", "jpg", "jpeg", "webp", "pdf", "txt", "py", "md", "csv", "json"],
-    accept_multiple_files=True,
-    help="Выберите изображения, PDF или текстовые файлы/код для отправки модели."
+# Advanced unified chat input in DeepSeek style (st.chat_input with accept_file & accept_audio)
+prompt = st.chat_input(
+    "Напишите сообщение DeepSeek...",
+    accept_file=True,
+    accept_audio=True,
+    file_type=["wav", "mp3", "m4a", "ogg", "oga", "webm", "png", "jpg", "jpeg", "webp", "pdf", "txt", "py", "md", "csv", "json"]
 )
 
-# Chat input
-prompt = st.chat_input("Введите ваше сообщение...")
+if prompt is not None:
+    p_text = getattr(prompt, "text", None) if not isinstance(prompt, dict) else prompt.get("text", "")
+    p_audio = getattr(prompt, "audio", None) if not isinstance(prompt, dict) else prompt.get("audio", None)
+    p_files = getattr(prompt, "files", None) if not isinstance(prompt, dict) else prompt.get("files", [])
+    
+    if isinstance(prompt, str):
+        p_text = prompt
+        p_audio = None
+        p_files = []
 
-if prompt or uploaded_files:
+    transcribed_audio_text = ""
+    
+    if p_audio is not None:
+        try:
+            if groq_api_key_input:
+                client = Groq(api_key=groq_api_key_input)
+                audio_bytes = p_audio.read() if hasattr(p_audio, "read") else p_audio
+                import tempfile
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp_audio:
+                    tmp_audio.write(audio_bytes)
+                    tmp_audio_path = tmp_audio.name
+                
+                with open(tmp_audio_path, "rb") as audio_file:
+                    transcript = client.audio.transcriptions.create(
+                        model="whisper-large-v3-turbo",
+                        file=audio_file
+                    )
+                    transcribed_audio_text = getattr(transcript, "text", "") or (transcript.get("text", "") if isinstance(transcript, dict) else "")
+                
+                try:
+                    os.unlink(tmp_audio_path)
+                except Exception:
+                    pass
+            else:
+                st.warning("⚠️ Обнаружена аудиозапись, но не указан GROQ_API_KEY для распознавания речи через Whisper.")
+        except Exception as e:
+            st.error(f"Ошибка при распознавании аудио через Groq Whisper: {e}")
+
     attachments_meta = []
     text_attachments_content = ""
     has_images = False
-    
-    if uploaded_files:
-        for f in uploaded_files:
-            f_bytes = f.read()
-            f_name = f.name
-            f_type = f.type or "application/octet-stream"
+
+    if p_files:
+        for f in p_files:
+            f_bytes = f.read() if hasattr(f, "read") else getattr(f, "getvalue", lambda: b"")()
+            f_name = getattr(f, "name", "file")
+            if f_name.lower().endswith(".oga"):
+                f_name = f_name[:-4] + ".ogg"
             
-            is_img = f_type.startswith("image/") or f_name.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))
-            is_pdf = f_type == "application/pdf" or f_name.lower().endswith('.pdf')
-            is_text = not is_img and not is_pdf
+            f_type = getattr(f, "type", "") or "application/octet-stream"
+            is_audio = f_name.lower().endswith(('.wav', '.mp3', '.m4a', '.ogg', '.webm')) or f_type.startswith("audio/")
             
-            if is_img:
-                has_images = True
-            
-            b64_data = base64.b64encode(f_bytes).decode("utf-8")
-            attachments_meta.append({
-                "name": f_name,
-                "type": f_type,
-                "data_b64": b64_data,
-                "is_image": is_img,
-                "is_pdf": is_pdf,
-                "is_text": is_text
-            })
-            
-            if is_text:
+            if is_audio:
                 try:
-                    decoded_text = f_bytes.decode("utf-8", errors="ignore")
-                    text_attachments_content += f"\n\n--- Содержимое файла {f_name} ---\n{decoded_text}\n-------------------"
-                except Exception:
-                    pass
+                    if groq_api_key_input:
+                        client = Groq(api_key=groq_api_key_input)
+                        import tempfile
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(f_name)[1] or ".wav") as tmp_audio:
+                            tmp_audio.write(f_bytes)
+                            tmp_audio_path = tmp_audio.name
+                        
+                        with open(tmp_audio_path, "rb") as audio_file:
+                            transcript = client.audio.transcriptions.create(
+                                model="whisper-large-v3-turbo",
+                                file=audio_file
+                            )
+                            t_text = getattr(transcript, "text", "") or (transcript.get("text", "") if isinstance(transcript, dict) else "")
+                            if t_text:
+                                transcribed_audio_text += f"\n{t_text}"
+                        try:
+                            os.unlink(tmp_audio_path)
+                        except Exception:
+                            pass
+                except Exception as e:
+                    st.error(f"Ошибка при транскрипции прикрепленного аудиофайла {f_name}: {e}")
+            else:
+                is_img = f_type.startswith("image/") or f_name.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))
+                is_pdf = f_type == "application/pdf" or f_name.lower().endswith('.pdf')
+                is_text = not is_img and not is_pdf
+                
+                if is_img:
+                    has_images = True
+                
+                b64_data = base64.b64encode(f_bytes).decode("utf-8")
+                attachments_meta.append({
+                    "name": f_name,
+                    "type": f_type,
+                    "data_b64": b64_data,
+                    "is_image": is_img,
+                    "is_pdf": is_pdf,
+                    "is_text": is_text
+                })
+                
+                if is_text:
+                    try:
+                        decoded_text = f_bytes.decode("utf-8", errors="ignore")
+                        text_attachments_content += f"\n\n--- Содержимое файла {f_name} ---\n{decoded_text}\n-------------------"
+                    except Exception:
+                        pass
 
     if provider == "Groq" and has_images:
         st.warning("⚠️ Вы прикрепили изображение, но выбран провайдер Groq. Для анализа изображений рекомендуется переключиться на провайдер Gemini в боковой панели.")
 
-    effective_prompt = prompt if prompt else ""
+    effective_prompt = p_text if p_text else ""
+    if transcribed_audio_text:
+        if effective_prompt:
+            effective_prompt += f"\n{transcribed_audio_text.strip()}"
+        else:
+            effective_prompt = transcribed_audio_text.strip()
+
     if text_attachments_content:
         if effective_prompt:
             effective_prompt += f"\n{text_attachments_content}"
@@ -517,7 +650,7 @@ if prompt or uploaded_files:
     st.session_state.messages.append(user_message_record)
     
     current_title = get_current_chat_title()
-    title_source = prompt if prompt else (attachments_meta[0]["name"] if attachments_meta else "Новый чат")
+    title_source = effective_prompt if effective_prompt else (attachments_meta[0]["name"] if attachments_meta else "Новый чат")
     if current_title == "Новый чат" and len(st.session_state.messages) == 1:
         current_title = title_source[:30].strip()
         if not current_title:
@@ -526,8 +659,8 @@ if prompt or uploaded_files:
     save_chat(st.session_state.current_chat_id, current_title, st.session_state.messages)
 
     with st.chat_message("user"):
-        if prompt:
-            st.markdown(prompt)
+        if effective_prompt:
+            st.markdown(effective_prompt)
         for att in attachments_meta:
             try:
                 file_bytes = base64.b64decode(att["data_b64"])
@@ -537,8 +670,6 @@ if prompt or uploaded_files:
                     st.markdown(f"📎 **Прикрепленный файл:** `{att['name']}` ({att['type']})")
             except Exception:
                 pass
-        if text_attachments_content and not prompt:
-            st.markdown(text_attachments_content)
 
     # Generate assistant response
     with st.chat_message("assistant"):
