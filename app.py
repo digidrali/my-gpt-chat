@@ -7,6 +7,7 @@ import base64
 import re
 from datetime import datetime
 import streamlit as st
+
 from dotenv import load_dotenv
 from supabase import create_client, Client
 from groq import Groq
@@ -17,15 +18,14 @@ import pypdf
 import openpyxl
 import docx
 
-
 load_dotenv()
 
 BASE_CHATS_DIR = "chats"
 SYSTEM_PROMPT = "Ты — Digidrali AI, персональный ИИ-помощник пользователя. Общайся как умный, надёжный и тактичный личный ассистент. Отвечай на русском языке, чётко, по делу и без лишней воды. Если задача сложная — разбивай ответ на понятные шаги или списки. Проявляй инициативу: в конце ответа при необходимости предлагай следующий логичный шаг или уточнение. Никогда не упоминай, что ты модель от Google, Groq или других компаний."
 
-
 os.makedirs(BASE_CHATS_DIR, exist_ok=True)
 
+# 1. Убедимся, что st.set_page_config стоит самой первой командой Streamlit (до любых markdown, session_state и т.д.)
 st.set_page_config(
     page_title="Digidrali AI",
     page_icon="💬",
@@ -55,47 +55,11 @@ st.components.v1.html("""
 # DeepSeek minimalist modern styling & Centered container & Hide streamlit header/footer/decoration
 st.markdown("""
 <style>
-    /* Make stHeader transparent so collapsedControl / collapse button remains visible, but hide right-side toolbar/menu */
-    header[data-testid="stHeader"] {
-        background: transparent !important;
-        visibility: visible !important;
-    }
     [data-testid="stToolbar"], [data-testid="stDecoration"], #MainMenu, footer {
         display: none !important;
     }
     [data-testid="manage-app-button"], .stAppDeployButton, viewer-badge {
         display: none !important;
-    }
-
-    /* Принудительно сделаем кнопку разворачивания сайдбара яркой и видимой поверх всех слоёв */
-    [data-testid="stExpandSidebarButton"], [data-testid="collapsedControl"] {
-        display: flex !important;
-        visibility: visible !important;
-        opacity: 1 !important;
-        z-index: 999999 !important;
-        color: #ffffff !important;
-        background-color: #262626 !important;
-        border-radius: 8px !important;
-    }
-
-    /* Sidebar collapse button styling */
-    [data-testid="stSidebarCollapseButton"] {
-        visibility: visible !important;
-        display: flex !important;
-        z-index: 999999 !important;
-    }
-    [data-testid="collapsedControl"] svg, [data-testid="stSidebarCollapseButton"] svg, [data-testid="stExpandSidebarButton"] svg {
-        fill: #ffffff !important;
-        color: #ffffff !important;
-    }
-    [data-testid="collapsedControl"] button, [data-testid="stSidebarCollapseButton"] button, [data-testid="stExpandSidebarButton"] button {
-        background-color: #262626 !important;
-        border: 1px solid rgba(255, 255, 255, 0.15) !important;
-        border-radius: 8px !important;
-    }
-    [data-testid="collapsedControl"] button:hover, [data-testid="stSidebarCollapseButton"] button:hover, [data-testid="stExpandSidebarButton"] button:hover {
-        background-color: #383838 !important;
-        border-color: rgba(255, 255, 255, 0.3) !important;
     }
 
     /* Main container and layout */
@@ -733,6 +697,97 @@ with st.sidebar:
         current_title = get_current_chat_title()
         save_chat(st.session_state.current_chat_id, current_title, [])
         st.rerun()
+
+
+# ==========================================
+# Task 2: Compact top control panel in main workspace
+# ==========================================
+top_col1, top_col2, top_col3 = st.columns([1, 1, 6])
+
+with top_col1:
+    with st.popover("⚙️ Настройки модели", use_container_width=True):
+        st.subheader("Настройки ИИ")
+        pop_provider = st.selectbox(
+            "Провайдер ИИ",
+            ["Gemini", "Groq"],
+            key="popover_ai_provider",
+            index=0 if st.session_state.get("sidebar_ai_provider", "Gemini") == "Gemini" else 1
+        )
+        st.session_state["sidebar_ai_provider"] = pop_provider
+        
+        env_groq_key = os.getenv("GROQ_API_KEY", "")
+        if not env_groq_key:
+            try:
+                env_groq_key = st.secrets.get("GROQ_API_KEY", "")
+            except Exception:
+                pass
+        env_gemini_key = os.getenv("GEMINI_API_KEY", "")
+        if not env_gemini_key:
+            try:
+                env_gemini_key = st.secrets.get("GEMINI_API_KEY", "")
+            except Exception:
+                pass
+
+        if not env_groq_key:
+            pop_groq_key = st.text_input("Groq API Key", value=st.session_state.get("sidebar_groq_key", ""), type="password", key="popover_groq_key")
+            st.session_state["sidebar_groq_key"] = pop_groq_key
+        if not env_gemini_key:
+            pop_gemini_key = st.text_input("Gemini API Key", value=st.session_state.get("sidebar_gemini_key", ""), type="password", key="popover_gemini_key")
+            st.session_state["sidebar_gemini_key"] = pop_gemini_key
+
+        if pop_provider == "Gemini":
+            pop_model = st.selectbox("Модель Gemini", ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-1.5-pro"], key="popover_gemini_model")
+            st.session_state["sidebar_gemini_model"] = pop_model
+        else:
+            pop_model = st.selectbox("Модель Groq", ["meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"], key="popover_groq_model")
+            st.session_state["sidebar_groq_model"] = pop_model
+
+with top_col2:
+    if st.button("☰ Чаты", use_container_width=True):
+        pass
+
+# JS script to find and click the sidebar expansion button in parent.document when "☰ Чаты" is clicked
+st.components.v1.html("""
+<script>
+    function toggleSidebar() {
+        const doc = parent.document;
+        const selectors = [
+            '[data-testid="stExpandSidebarButton"]',
+            '[data-testid="collapsedControl"]',
+            'button[kind="header"]',
+            'header button',
+            '[data-testid="stHeader"] button'
+        ];
+        
+        let clicked = false;
+        for (const selector of selectors) {
+            const el = doc.querySelector(selector);
+            if (el) {
+                if (el.tagName === 'BUTTON') {
+                    el.click();
+                    clicked = true;
+                    break;
+                } else {
+                    const btn = el.querySelector('button');
+                    if (btn) {
+                        btn.click();
+                        clicked = true;
+                        break;
+                    }
+                }
+            }
+        }
+        
+        if (!clicked) {
+            const headerButtons = doc.querySelectorAll('header button, [data-testid="stHeader"] button');
+            if (headerButtons.length > 0) {
+                headerButtons[0].click();
+            }
+        }
+    }
+    toggleSidebar();
+</script>
+""", height=0)
 
 selected_quick_prompt = None
 
