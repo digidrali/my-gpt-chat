@@ -645,18 +645,18 @@ with st.sidebar:
 
         if provider == "Gemini":
             gemini_model_options = [
-                "gemini-2.5-flash",
-                "gemini-2.5-pro",
                 "gemini-3.5-flash-lite",
                 "gemini-3.5-flash",
                 "gemini-3.5-pro",
+                "gemini-2.5-flash",
+                "gemini-2.5-pro",
                 "gemini-1.5-flash",
                 "gemini-1.5-pro",
                 "Другая (ввести вручную)"
             ]
             selected_gemini_option = st.selectbox("Модель Gemini", gemini_model_options, key="sidebar_gemini_model")
             if selected_gemini_option == "Другая (ввести вручную)":
-                model_name = st.text_input("Введите название модели Gemini", value="gemini-2.5-flash", key="sidebar_gemini_custom")
+                model_name = st.text_input("Введите название модели Gemini", value="gemini-3.5-flash-lite", key="sidebar_gemini_custom")
             else:
                 model_name = selected_gemini_option
         else:
@@ -736,14 +736,18 @@ if not st.session_state.messages:
     with q_col1:
         if st.button("📐 Сметы и AutoCAD", use_container_width=True):
             selected_quick_prompt = "Помоги с расчётом сметы, ведомостью объёмов работ или автоматизацией в AutoCAD. Спроси, какие исходные данные или чертежи у меня есть."
+            st.rerun()
         if st.button("🎮 Сюжет и игра", use_container_width=True):
             selected_quick_prompt = "Давай поработаем над разработкой игры: продумаем сюжет, диалоги, геймплей или механики. Спроси, над какой частью проекта мы сейчас работаем."
+            st.rerun()
             
     with q_col2:
         if st.button("💻 Код и автоматизация", use_container_width=True):
             selected_quick_prompt = "Помоги написать или разобрать скрипт на Python, AutoLISP или настроить автоматизацию задачи. Спроси, что именно нужно сделать."
+            st.rerun()
         if st.button("📝 Текст и задачи", use_container_width=True):
             selected_quick_prompt = "Помоги составить план, написать текст, письмо или перевести материал. Спроси, какая задача стоит перед мной."
+            st.rerun()
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
 else:
