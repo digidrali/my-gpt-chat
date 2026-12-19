@@ -48,7 +48,7 @@ st.markdown("""
         border: 1px solid rgba(0, 0, 0, 0.06);
     }
     
-    /* DeepSeek capsule chat input styling */
+    /* DeepSeek capsule chat input styling in dark theme */
     div.stChatInput {
         position: fixed;
         bottom: 24px;
@@ -60,26 +60,53 @@ st.markdown("""
         z-index: 999999;
     }
 
+    /* Bottom wrapper / container background alignment */
+    [data-testid="stBottom"], [data-testid="stBottomBlockContainer"] {
+        background-color: transparent !important;
+    }
+
     div.stChatInput > div {
         border-radius: 28px !important;
-        border: 1px solid rgba(0, 0, 0, 0.12) !important;
-        background-color: #ffffff !important;
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08) !important;
+        border: 1px solid #424242 !important;
+        background-color: #2f2f2f !important;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4) !important;
         padding: 4px 12px !important;
     }
 
     div.stChatInput textarea {
         border-radius: 24px !important;
         background-color: transparent !important;
+        color: #ececec !important;
         border: none !important;
         box-shadow: none !important;
         padding-top: 10px !important;
         padding-bottom: 10px !important;
     }
 
+    div.stChatInput textarea::placeholder {
+        color: #9e9e9e !important;
+        opacity: 1 !important;
+    }
+
     div.stChatInput textarea:focus {
         border: none !important;
         box-shadow: none !important;
+        color: #ececec !important;
+    }
+
+    /* Icons inside st.chat_input (attach file, microphone, send, etc.) */
+    div.stChatInput button, 
+    div.stChatInput [data-testid="stChatInputButton"],
+    div.stChatInput svg {
+        color: #d4d4d4 !important;
+        fill: #d4d4d4 !important;
+    }
+
+    div.stChatInput button:hover,
+    div.stChatInput [data-testid="stChatInputButton"]:hover {
+        color: #ffffff !important;
+        background-color: rgba(255, 255, 255, 0.08) !important;
+        border-radius: 50% !important;
     }
 
     /* Hide standard file uploader since chat_input now handles files/audio */
