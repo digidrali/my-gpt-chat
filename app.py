@@ -11,6 +11,7 @@ from supabase import create_client, Client
 from groq import Groq
 from google import genai
 from google.genai import types
+import extra_streamlit_components as st_components
 
 load_dotenv()
 
@@ -38,6 +39,20 @@ if not SUPABASE_KEY:
         pass
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY) if SUPABASE_URL and SUPABASE_KEY else None
+
+# CookieManager Initialization
+cookie_manager = st_components.CookieManager()
+
+# Cookie-based session auto-restoration (Requirement 4)
+if "user" not in st.session_state or not st.session_state["user"]:
+    cookie_user = cookie_manager.get(cookie="auth_user")
+    if cookie_user and supabase:
+        try:
+            resp = supabase.table("users").select("*").eq("username", cookie_user).execute()
+            if resp.data:
+                st.session_state["user"] = cookie_user
+        except Exception:
+            pass
 
 # Authentication check (Requirement 1)
 if "user" not in st.session_state or not st.session_state["user"]:
@@ -70,6 +85,8 @@ if "user" not in st.session_state or not st.session_state["user"]:
                             entered_hash = hashlib.sha256(login_pass.encode()).hexdigest()
                             if entered_hash == expected_hash:
                                 st.session_state["user"] = login_user
+                                # Save in cookie for 7 days (Requirement 3)
+                                cookie_manager.set("auth_user", login_user, max_age=7 * 24 * 60 * 60)
                                 st.success("Успешный вход!")
                                 st.rerun()
                             else:
@@ -99,11 +116,16 @@ if "user" not in st.session_state or not st.session_state["user"]:
                             # Requirement 2: Hash password with hashlib.sha256(password.encode()).hexdigest() and save to users (username, password_hash)
                             pw_hash = hashlib.sha256(reg_pass.encode()).hexdigest()
                             supabase.table("users").insert({"username": reg_user, "password_hash": pw_hash}).execute()
-                            st.success("Регистрация успешна! Теперь вы можете войти на вкладке «Вход».")
+                            # Automatically log in and save cookie upon successful registration (Requirement 3)
+                            st.session_state["user"] = reg_user
+                            cookie_manager.set("auth_user", reg_user, max_age=7 * 24 * 60 * 60)
+                            st.success("Регистрация успешна! Вход выполнен.")
+                            st.rerun()
                     except Exception as e:
                         st.error(f"Ошибка при регистрации: {e}")
 
     st.stop()
+
 
 def sanitize_username(raw_id: str) -> str:
     cleaned = re.sub(r'[^a-zA-Z0-9\-_]', '', raw_id)
@@ -204,11 +226,12 @@ if "messages" not in st.session_state:
 
 # Sidebar Configuration
 with st.sidebar:
-    # 4. Profile block: display current login and Logout button
+    # 4. Profile block: display current login and Logout button (Requirement 5)
     st.header("👤 Профиль")
     st.markdown(f"**Логин:** `{st.session_state.get('user', '')}`")
     if st.button("🚪 Выйти", use_container_width=True):
         st.session_state["user"] = None
+        cookie_manager.delete("auth_user")
         if "current_chat_id" in st.session_state:
             del st.session_state["current_chat_id"]
         if "messages" in st.session_state:
