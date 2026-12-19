@@ -4,5 +4,4 @@ google-genai
 python-dotenv
 pypdf
 supabase
-extra-streamlit-components
 

@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import os
 import json
 import uuid
@@ -11,7 +12,6 @@ from supabase import create_client, Client
 from groq import Groq
 from google import genai
 from google.genai import types
-import extra_streamlit_components as st_components
 
 load_dotenv()
 
@@ -40,19 +40,33 @@ if not SUPABASE_KEY:
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY) if SUPABASE_URL and SUPABASE_KEY else None
 
-# CookieManager Initialization
-cookie_manager = st_components.CookieManager()
+# Token helper functions (Requirement 2)
+def create_auth_token(username: str) -> str:
+    signature = hmac.new(SUPABASE_KEY.encode(), username.encode(), hashlib.sha256).hexdigest()[:16]
+    return f"{username}:{signature}"
 
-# Cookie-based session auto-restoration (Requirement 4)
+def verify_auth_token(token: str) -> str | None:
+    if not token or ":" not in token:
+        return None
+    try:
+        username, signature = token.split(":", 1)
+        expected_signature = hmac.new(SUPABASE_KEY.encode(), username.encode(), hashlib.sha256).hexdigest()[:16]
+        if hmac.compare_digest(signature, expected_signature):
+            if supabase:
+                resp = supabase.table("users").select("*").eq("username", username).execute()
+                if resp.data:
+                    return username
+    except Exception:
+        pass
+    return None
+
+# Token-based session auto-restoration on page load (Requirement 3)
 if "user" not in st.session_state or not st.session_state["user"]:
-    cookie_user = cookie_manager.get(cookie="auth_user")
-    if cookie_user and supabase:
-        try:
-            resp = supabase.table("users").select("*").eq("username", cookie_user).execute()
-            if resp.data:
-                st.session_state["user"] = cookie_user
-        except Exception:
-            pass
+    token = st.query_params.get("token")
+    if token:
+        verified_user = verify_auth_token(token)
+        if verified_user:
+            st.session_state["user"] = verified_user
 
 # Authentication check (Requirement 1)
 if "user" not in st.session_state or not st.session_state["user"]:
@@ -74,7 +88,6 @@ if "user" not in st.session_state or not st.session_state["user"]:
                     st.error("Не настроено подключение к Supabase (SUPABASE_URL / SUPABASE_KEY)")
                 else:
                     try:
-                        # Requirement 3: Check username and password hash in users table
                         resp = supabase.table("users").select("*").eq("username", login_user).execute()
                         users_found = resp.data
                         if not users_found:
@@ -85,8 +98,7 @@ if "user" not in st.session_state or not st.session_state["user"]:
                             entered_hash = hashlib.sha256(login_pass.encode()).hexdigest()
                             if entered_hash == expected_hash:
                                 st.session_state["user"] = login_user
-                                # Save in cookie for 7 days (Requirement 3)
-                                cookie_manager.set("auth_user", login_user, max_age=7 * 24 * 60 * 60)
+                                st.query_params["token"] = create_auth_token(login_user)
                                 st.success("Успешный вход!")
                                 st.rerun()
                             else:
@@ -108,17 +120,14 @@ if "user" not in st.session_state or not st.session_state["user"]:
                     st.error("Не настроено подключение к Supabase (SUPABASE_URL / SUPABASE_KEY)")
                 else:
                     try:
-                        # Requirement 2: Check if username is taken in users table
                         resp = supabase.table("users").select("*").eq("username", reg_user).execute()
                         if resp.data:
                             st.error("Логин уже занят")
                         else:
-                            # Requirement 2: Hash password with hashlib.sha256(password.encode()).hexdigest() and save to users (username, password_hash)
                             pw_hash = hashlib.sha256(reg_pass.encode()).hexdigest()
                             supabase.table("users").insert({"username": reg_user, "password_hash": pw_hash}).execute()
-                            # Automatically log in and save cookie upon successful registration (Requirement 3)
                             st.session_state["user"] = reg_user
-                            cookie_manager.set("auth_user", reg_user, max_age=7 * 24 * 60 * 60)
+                            st.query_params["token"] = create_auth_token(reg_user)
                             st.success("Регистрация успешна! Вход выполнен.")
                             st.rerun()
                     except Exception as e:
@@ -231,7 +240,7 @@ with st.sidebar:
     st.markdown(f"**Логин:** `{st.session_state.get('user', '')}`")
     if st.button("🚪 Выйти", use_container_width=True):
         st.session_state["user"] = None
-        cookie_manager.delete("auth_user")
+        st.query_params.clear()
         if "current_chat_id" in st.session_state:
             del st.session_state["current_chat_id"]
         if "messages" in st.session_state:
