@@ -567,127 +567,29 @@ with st.sidebar:
 
     st.markdown("---")
     
-    # 1. Compact Settings Expander (Task 1)
-    with st.expander("⚙️ Настройки модели", expanded=False):
-        # API Keys input (fallback to environment variables and Streamlit secrets)
-        env_groq_key = os.getenv("GROQ_API_KEY", "")
-        if not env_groq_key:
-            try:
-                env_groq_key = st.secrets.get("GROQ_API_KEY", "") or st.secrets["GROQ_API_KEY"]
-            except Exception:
-                pass
+    # Cleanup: API keys check and initialization (used across app)
+    env_groq_key = os.getenv("GROQ_API_KEY", "")
+    if not env_groq_key:
+        try:
+            env_groq_key = st.secrets.get("GROQ_API_KEY", "") or st.secrets["GROQ_API_KEY"]
+        except Exception:
+            pass
 
-        env_gemini_key = os.getenv("GEMINI_API_KEY", "")
-        if not env_gemini_key:
-            try:
-                env_gemini_key = st.secrets.get("GEMINI_API_KEY", "") or st.secrets["GEMINI_API_KEY"]
-            except Exception:
-                pass
+    env_gemini_key = os.getenv("GEMINI_API_KEY", "")
+    if not env_gemini_key:
+        try:
+            env_gemini_key = st.secrets.get("GEMINI_API_KEY", "") or st.secrets["GEMINI_API_KEY"]
+        except Exception:
+            pass
 
-        # Conditionally show API key input fields only if they are not already loaded from environment/secrets
-        has_missing_keys = not env_groq_key or not env_gemini_key
-        if has_missing_keys:
-            st.subheader("🔑 API Ключи")
-            if not env_groq_key:
-                groq_api_key_input = st.text_input(
-                    "Groq API Key",
-                    value="",
-                    type="password",
-                    key="sidebar_groq_key",
-                    help="Введите ключ Groq API (или задайте в .env / st.secrets)"
-                )
-            else:
-                groq_api_key_input = env_groq_key
+    groq_api_key_input = env_groq_key if env_groq_key else st.session_state.get("groq_key", "")
+    gemini_api_key_input = env_gemini_key if env_gemini_key else st.session_state.get("gemini_key", "")
 
-            if not env_gemini_key:
-                gemini_api_key_input = st.text_input(
-                    "Gemini API Key",
-                    value="",
-                    type="password",
-                    key="sidebar_gemini_key",
-                    help="Введите ключ Google Gemini API (или задайте в .env / st.secrets)"
-                )
-            else:
-                gemini_api_key_input = env_gemini_key
-            st.divider()
-        else:
-            groq_api_key_input = env_groq_key
-            gemini_api_key_input = env_gemini_key
-
-        # Provider and Model selection
-        provider = st.selectbox(
-            "Провайдер ИИ",
-            ["Gemini", "Groq"],
-            key="sidebar_ai_provider"
-        )
-
-        if provider == "Gemini":
-            gemini_model_options = [
-                "gemini-3.5-flash-lite",
-                "gemini-3.5-flash",
-                "gemini-3.5-pro",
-                "gemini-2.5-flash",
-                "gemini-2.5-pro",
-                "gemini-1.5-flash",
-                "gemini-1.5-pro",
-                "Другая (ввести вручную)"
-            ]
-            selected_gemini_option = st.selectbox("Модель Gemini", gemini_model_options, key="sidebar_gemini_model")
-            if selected_gemini_option == "Другая (ввести вручную)":
-                model_name = st.text_input("Введите название модели Gemini", value="gemini-3.5-flash-lite", key="sidebar_gemini_custom")
-            else:
-                model_name = selected_gemini_option
-        else:
-            groq_models = []
-            if groq_api_key_input:
-                try:
-                    client = Groq(api_key=groq_api_key_input)
-                    response = client.models.list()
-                    raw_models = []
-                    for m in response.data:
-                        mid = getattr(m, "id", None) or (m.get("id") if isinstance(m, dict) else None)
-                        if mid:
-                            raw_models.append(mid)
-                    
-                    filtered = [
-                        m for m in raw_models 
-                        if "whisper" not in m.lower() and "guard" not in m.lower()
-                    ]
-                    
-                    preferred_defaults = ["meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"]
-                    ordered_models = []
-                    for pref in preferred_defaults:
-                        if pref in filtered:
-                            ordered_models.append(pref)
-                            filtered.remove(pref)
-                    
-                    ordered_models.extend(sorted(filtered))
-                    groq_models = ordered_models
-                except Exception:
-                    pass
-
-            if not groq_models:
-                groq_models = [
-                    "meta-llama/llama-4-scout-17b-16e-instruct",
-                    "openai/gpt-oss-120b",
-                    "openai/gpt-oss-20b",
-                    "llama-3.3-70b-versatile",
-                    "llama-3.1-8b-instant"
-                ]
-
-            groq_model_options = groq_models + ["Другая (ввести вручную)"]
-            
-            default_index = 0
-            for pref in ["meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b"]:
-                if pref in groq_model_options:
-                    default_index = groq_model_options.index(pref)
-                    break
-
-            selected_groq_option = st.selectbox("Модель Groq", groq_model_options, index=default_index, key="sidebar_groq_model")
-            if selected_groq_option == "Другая (ввести вручную)":
-                model_name = st.text_input("Введите название модели Groq", value="meta-llama/llama-4-scout-17b-16e-instruct", key="sidebar_groq_custom")
-            else:
-                model_name = selected_groq_option
+    ai_provider = st.session_state.get("ai_provider", "Gemini")
+    if ai_provider == "Gemini":
+        model_name = st.session_state.get("gemini_model", "gemini-3.5-flash-lite")
+    else:
+        model_name = st.session_state.get("groq_model", "meta-llama/llama-4-scout-17b-16e-instruct")
 
     st.markdown("---")
 
@@ -702,7 +604,7 @@ with st.sidebar:
 # ==========================================
 # Task 2: Compact top control panel in main workspace
 # ==========================================
-top_col1, top_col2, top_col3 = st.columns([1, 1, 6])
+top_col1, top_col2, top_col3 = st.columns([2, 2, 6])
 
 with top_col1:
     with st.popover("⚙️ Настройки модели", use_container_width=True):
@@ -710,10 +612,9 @@ with top_col1:
         pop_provider = st.selectbox(
             "Провайдер ИИ",
             ["Gemini", "Groq"],
-            key="popover_ai_provider",
-            index=0 if st.session_state.get("sidebar_ai_provider", "Gemini") == "Gemini" else 1
+            key="ai_provider",
+            index=0 if st.session_state.get("ai_provider", "Gemini") == "Gemini" else 1
         )
-        st.session_state["sidebar_ai_provider"] = pop_provider
         
         env_groq_key = os.getenv("GROQ_API_KEY", "")
         if not env_groq_key:
@@ -729,18 +630,20 @@ with top_col1:
                 pass
 
         if not env_groq_key:
-            pop_groq_key = st.text_input("Groq API Key", value=st.session_state.get("sidebar_groq_key", ""), type="password", key="popover_groq_key")
-            st.session_state["sidebar_groq_key"] = pop_groq_key
+            st.text_input("Groq API Key", value=st.session_state.get("groq_key", ""), type="password", key="groq_key")
         if not env_gemini_key:
-            pop_gemini_key = st.text_input("Gemini API Key", value=st.session_state.get("sidebar_gemini_key", ""), type="password", key="popover_gemini_key")
-            st.session_state["sidebar_gemini_key"] = pop_gemini_key
+            st.text_input("Gemini API Key", value=st.session_state.get("gemini_key", ""), type="password", key="gemini_key")
 
         if pop_provider == "Gemini":
-            pop_model = st.selectbox("Модель Gemini", ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-1.5-pro"], key="popover_gemini_model")
-            st.session_state["sidebar_gemini_model"] = pop_model
+            gemini_models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
+            current_gemini = st.session_state.get("gemini_model", "gemini-3.5-flash-lite")
+            g_idx = gemini_models.index(current_gemini) if current_gemini in gemini_models else 0
+            st.selectbox("Модель Gemini", gemini_models, index=g_idx, key="gemini_model")
         else:
-            pop_model = st.selectbox("Модель Groq", ["meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"], key="popover_groq_model")
-            st.session_state["sidebar_groq_model"] = pop_model
+            groq_models = ["meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+            current_groq = st.session_state.get("groq_model", "meta-llama/llama-4-scout-17b-16e-instruct")
+            gr_idx = groq_models.index(current_groq) if current_groq in groq_models else 0
+            st.selectbox("Модель Groq", groq_models, index=gr_idx, key="groq_model")
 
 with top_col2:
     if st.button("☰ Чаты", use_container_width=True):
