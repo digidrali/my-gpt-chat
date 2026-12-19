@@ -12,6 +12,11 @@ from supabase import create_client, Client
 from groq import Groq
 from google import genai
 from google.genai import types
+import io
+import pypdf
+import openpyxl
+import docx
+
 
 load_dotenv()
 
@@ -27,13 +32,35 @@ st.set_page_config(
     layout="centered"
 )
 
-# DeepSeek minimalist modern styling & Centered container & Hide streamlit header/footer
+# JavaScript snippet to clear "· Streamlit" from browser tab title
+st.components.v1.html("""
+<script>
+    function clearStreamlitSuffix() {
+        if (parent && parent.document && parent.document.title) {
+            if (parent.document.title.includes("· Streamlit")) {
+                parent.document.title = "Digidrali AI";
+            }
+        }
+    }
+    clearStreamlitSuffix();
+    setInterval(clearStreamlitSuffix, 300);
+    const observer = new MutationObserver(clearStreamlitSuffix);
+    if (parent && parent.document) {
+        observer.observe(parent.document.querySelector('head > title') || parent.document.head, {subtrees: true, childList: true, characterData: true});
+    }
+</script>
+""", height=0)
+
+# DeepSeek minimalist modern styling & Centered container & Hide streamlit header/footer/decoration
 st.markdown("""
 <style>
-    /* Hide standard top header, menu and footer while keeping sidebar toggle accessible */
+    /* Hide standard top header, menu, decoration and footer while keeping sidebar toggle accessible */
     #MainMenu {visibility: hidden;}
     header[data-testid="stHeader"] {visibility: hidden;}
     footer {visibility: hidden;}
+    [data-testid="stDecoration"] {display: none !important;}
+    [data-testid="manage-app-button"], .stAppDeployButton, viewer-badge {display: none !important;}
+
     /* Main container and layout */
     .stMainBlockContainer {
         max-width: 800px;
@@ -44,6 +71,46 @@ st.markdown("""
     /* Global font and background styling */
     body {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    /* Compact sidebar styling */
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+        gap: 0.4rem !important;
+    }
+    [data-testid="stSidebar"] hr {
+        margin: 0.75rem 0 !important;
+    }
+    [data-testid="stSidebar"] h2 {
+        font-size: 1rem !important;
+        margin-bottom: 0.2rem !important;
+        padding-top: 0.2rem !important;
+    }
+
+    /* Welcome screen container */
+    .digidrali-welcome {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        margin-top: 8vh;
+        text-align: center;
+    }
+    .digidrali-title {
+        font-size: 2.5rem;
+        font-weight: 700;
+        color: #ffffff;
+        margin-bottom: 0.5rem;
+        letter-spacing: -0.02em;
+    }
+    .digidrali-subtitle {
+        font-size: 1.15rem;
+        color: #a0a0a0;
+        margin-bottom: 2rem;
+    }
+    .digidrali-suggestions {
+        max-width: 680px;
+        margin: 0 auto;
+        width: 100%;
     }
 
     /* Chat message styling */
@@ -123,22 +190,24 @@ st.markdown("""
 
     /* DeepSeek Quick Suggestion Buttons */
     div.stButton > button {
-        background-color: #262626 !important;
-        border: 1px solid #3a3a3a !important;
-        border-radius: 14px !important;
+        background-color: #212121 !important;
+        border: 1px solid #383838 !important;
+        border-radius: 12px !important;
         color: #e5e5e5 !important;
         text-align: left !important;
-        padding: 14px 16px !important;
+        padding: 12px 16px !important;
         font-size: 14px !important;
         font-weight: 500 !important;
-        transition: background-color 0.2s ease, border-color 0.2s ease !important;
+        min-height: 54px !important;
+        transition: all 0.2s ease !important;
         box-shadow: none !important;
     }
 
     div.stButton > button:hover {
-        background-color: #333333 !important;
-        border-color: #4a4a4a !important;
+        background-color: #2a2a2a !important;
+        border-color: #555555 !important;
         color: #ffffff !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2) !important;
     }
 
     div.stButton > button:active {
@@ -146,6 +215,86 @@ st.markdown("""
     }
 </style>
 """, unsafe_allow_html=True)
+
+# Document extraction helper function (Task 3)
+def extract_document_text(uploaded_file, max_chars: int = 30000) -> str:
+    """
+    Extracts text from various file formats (txt, csv, py, lsp, json, md, pdf, xlsx, xls, docx).
+    Applies robust decoding for text files and character limits (e.g. 30,000 chars).
+    """
+    filename = getattr(uploaded_file, "name", "file").lower()
+    file_bytes = uploaded_file.read() if hasattr(uploaded_file, "read") else getattr(uploaded_file, "getvalue", lambda: b"")()
+    
+    extracted_text = ""
+
+    try:
+        # 1. Text & code scripts
+        if filename.endswith(('.txt', '.csv', '.py', '.lsp', '.json', '.md')):
+            try:
+                extracted_text = file_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                try:
+                    extracted_text = file_bytes.decode("cp1251")
+                except Exception:
+                    extracted_text = file_bytes.decode("utf-8", errors="replace")
+
+        # 2. PDF documents via pypdf
+        elif filename.endswith('.pdf'):
+            reader = pypdf.PdfReader(io.BytesIO(file_bytes))
+            pages_text = []
+            for i, page in enumerate(reader.pages):
+                txt = page.extract_text()
+                if txt:
+                    pages_text.append(f"--- Страница {i+1} ---\n{txt}")
+            extracted_text = "\n\n".join(pages_text)
+
+        # 3. Excel tables via openpyxl
+        elif filename.endswith(('.xlsx', '.xls')):
+            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
+            sheet_texts = []
+            for sheet_name in wb.sheetnames:
+                sheet = wb[sheet_name]
+                rows_data = []
+                for row in sheet.iter_rows(values_only=True):
+                    row_str = " | ".join([str(cell) if cell is not None else "" for cell in row])
+                    if row_str.strip():
+                        rows_data.append(row_str)
+                if rows_data:
+                    sheet_texts.append(f"--- Лист: {sheet_name} ---\n" + "\n".join(rows_data))
+            extracted_text = "\n\n".join(sheet_texts)
+
+        # 4. Word documents via python-docx
+        elif filename.endswith('.docx'):
+            doc = docx.Document(io.BytesIO(file_bytes))
+            doc_parts = []
+            for p in doc.paragraphs:
+                if p.text.strip():
+                    doc_parts.append(p.text)
+            for table in doc.tables:
+                for row in table.rows:
+                    row_str = " | ".join([cell.text.strip() for cell in row.cells])
+                    if row_str.strip():
+                        doc_parts.append(row_str)
+            extracted_text = "\n".join(doc_parts)
+
+        else:
+            # Fallback for generic text/binary files
+            try:
+                extracted_text = file_bytes.decode("utf-8", errors="replace")
+            except Exception:
+                extracted_text = f"[Бинарный файл или неподдерживаемый формат: {filename}]"
+
+    except Exception as e:
+        extracted_text = f"[Ошибка при извлечении текста из файла {filename}: {e}]"
+
+    # Limit total extracted text characters to prevent context overflow (default 30,000 chars)
+    if len(extracted_text) > max_chars:
+        extracted_text = extracted_text[:max_chars] + f"\n\n[Текст файла обрезен, так как превысил лимит в {max_chars} символов]"
+
+    return extracted_text
+
+
+
 
 # Supabase Initialization
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
@@ -193,8 +342,12 @@ if "user" not in st.session_state or not st.session_state["user"]:
 
 # Authentication check (Requirement 1)
 if "user" not in st.session_state or not st.session_state["user"]:
-    st.markdown("<h1 style='text-align: center;'>Digidrali AI</h1>", unsafe_allow_html=True)
-    st.markdown("<p style='text-align: center;'>Ваш персональный ИИ-помощник</p>", unsafe_allow_html=True)
+    st.markdown("""
+        <div class="digidrali-welcome" style="margin-top: 12vh;">
+            <div class="digidrali-title">Digidrali AI</div>
+            <div class="digidrali-subtitle">Ваш персональный ИИ-помощник</div>
+        </div>
+    """, unsafe_allow_html=True)
     
     col1, col2, col3 = st.columns([1, 2, 1])
     with col2:
@@ -412,129 +565,130 @@ with st.sidebar:
                 st.rerun()
 
     st.markdown("---")
-    st.header("⚙️ Настройки")
-
-    # API Keys input (fallback to environment variables and Streamlit secrets)
-    env_groq_key = os.getenv("GROQ_API_KEY", "")
-    if not env_groq_key:
-        try:
-            env_groq_key = st.secrets.get("GROQ_API_KEY", "") or st.secrets["GROQ_API_KEY"]
-        except Exception:
-            pass
-
-    env_gemini_key = os.getenv("GEMINI_API_KEY", "")
-    if not env_gemini_key:
-        try:
-            env_gemini_key = st.secrets.get("GEMINI_API_KEY", "") or st.secrets["GEMINI_API_KEY"]
-        except Exception:
-            pass
-
-    # Conditionally show API key input fields only if they are not already loaded from environment/secrets
-    has_missing_keys = not env_groq_key or not env_gemini_key
-    if has_missing_keys:
-        st.subheader("🔑 API Ключи")
+    
+    # 1. Compact Settings Expander (Task 1)
+    with st.expander("⚙️ Настройки модели", expanded=False):
+        # API Keys input (fallback to environment variables and Streamlit secrets)
+        env_groq_key = os.getenv("GROQ_API_KEY", "")
         if not env_groq_key:
-            groq_api_key_input = st.text_input(
-                "Groq API Key",
-                value="",
-                type="password",
-                help="Введите ключ Groq API (или задайте в .env / st.secrets)"
-            )
-        else:
-            groq_api_key_input = env_groq_key
-
-        if not env_gemini_key:
-            gemini_api_key_input = st.text_input(
-                "Gemini API Key",
-                value="",
-                type="password",
-                help="Введите ключ Google Gemini API (или задайте в .env / st.secrets)"
-            )
-        else:
-            gemini_api_key_input = env_gemini_key
-        st.divider()
-    else:
-        groq_api_key_input = env_groq_key
-        gemini_api_key_input = env_gemini_key
-
-    # Provider and Model selection
-    provider = st.selectbox(
-        "Провайдер ИИ",
-        ["Gemini", "Groq"]
-    )
-
-    if provider == "Gemini":
-        gemini_model_options = [
-            "gemini-3.5-flash-lite",
-            "gemini-3.5-flash",
-            "gemini-3.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.5-pro",
-            "Другая (ввести вручную)"
-        ]
-        selected_gemini_option = st.selectbox("Модель Gemini", gemini_model_options)
-        if selected_gemini_option == "Другая (ввести вручную)":
-            model_name = st.text_input("Введите название модели Gemini", value="gemini-3.5-flash")
-        else:
-            model_name = selected_gemini_option
-    else:
-        groq_models = []
-        if groq_api_key_input:
             try:
-                client = Groq(api_key=groq_api_key_input)
-                response = client.models.list()
-                # Extract model IDs
-                raw_models = []
-                for m in response.data:
-                    mid = getattr(m, "id", None) or (m.get("id") if isinstance(m, dict) else None)
-                    if mid:
-                        raw_models.append(mid)
-                
-                # Filter out whisper and guard models
-                filtered = [
-                    m for m in raw_models 
-                    if "whisper" not in m.lower() and "guard" not in m.lower()
-                ]
-                
-                # Prioritize or sort gpt-oss models if present
-                preferred_defaults = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
-                ordered_models = []
-                for pref in preferred_defaults:
-                    if pref in filtered:
-                        ordered_models.append(pref)
-                        filtered.remove(pref)
-                
-                ordered_models.extend(sorted(filtered))
-                groq_models = ordered_models
+                env_groq_key = st.secrets.get("GROQ_API_KEY", "") or st.secrets["GROQ_API_KEY"]
             except Exception:
                 pass
 
-        # Fallback list if API call failed or key is not provided
-        if not groq_models:
-            groq_models = [
-                "openai/gpt-oss-120b",
-                "openai/gpt-oss-20b",
-                "qwen/qwen3.8-27b",
-                "llama-3.3-70b-versatile",
-                "llama-3.1-8b-instant"
-            ]
+        env_gemini_key = os.getenv("GEMINI_API_KEY", "")
+        if not env_gemini_key:
+            try:
+                env_gemini_key = st.secrets.get("GEMINI_API_KEY", "") or st.secrets["GEMINI_API_KEY"]
+            except Exception:
+                pass
 
-        groq_model_options = groq_models + ["Другая (ввести вручную)"]
-        
-        # Determine default index
-        default_index = 0
-        for pref in ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]:
-            if pref in groq_model_options:
-                default_index = groq_model_options.index(pref)
-                break
+        # Conditionally show API key input fields only if they are not already loaded from environment/secrets
+        has_missing_keys = not env_groq_key or not env_gemini_key
+        if has_missing_keys:
+            st.subheader("🔑 API Ключи")
+            if not env_groq_key:
+                groq_api_key_input = st.text_input(
+                    "Groq API Key",
+                    value="",
+                    type="password",
+                    key="sidebar_groq_key",
+                    help="Введите ключ Groq API (или задайте в .env / st.secrets)"
+                )
+            else:
+                groq_api_key_input = env_groq_key
 
-        selected_groq_option = st.selectbox("Модель Groq", groq_model_options, index=default_index)
-        if selected_groq_option == "Другая (ввести вручную)":
-            model_name = st.text_input("Введите название модели Groq", value="openai/gpt-oss-120b")
+            if not env_gemini_key:
+                gemini_api_key_input = st.text_input(
+                    "Gemini API Key",
+                    value="",
+                    type="password",
+                    key="sidebar_gemini_key",
+                    help="Введите ключ Google Gemini API (или задайте в .env / st.secrets)"
+                )
+            else:
+                gemini_api_key_input = env_gemini_key
+            st.divider()
         else:
-            model_name = selected_groq_option
+            groq_api_key_input = env_groq_key
+            gemini_api_key_input = env_gemini_key
 
-    st.divider()
+        # Provider and Model selection
+        provider = st.selectbox(
+            "Провайдер ИИ",
+            ["Gemini", "Groq"],
+            key="sidebar_ai_provider"
+        )
+
+        if provider == "Gemini":
+            gemini_model_options = [
+                "gemini-2.5-flash",
+                "gemini-2.5-pro",
+                "gemini-3.5-flash-lite",
+                "gemini-3.5-flash",
+                "gemini-3.5-pro",
+                "gemini-1.5-flash",
+                "gemini-1.5-pro",
+                "Другая (ввести вручную)"
+            ]
+            selected_gemini_option = st.selectbox("Модель Gemini", gemini_model_options, key="sidebar_gemini_model")
+            if selected_gemini_option == "Другая (ввести вручную)":
+                model_name = st.text_input("Введите название модели Gemini", value="gemini-2.5-flash", key="sidebar_gemini_custom")
+            else:
+                model_name = selected_gemini_option
+        else:
+            groq_models = []
+            if groq_api_key_input:
+                try:
+                    client = Groq(api_key=groq_api_key_input)
+                    response = client.models.list()
+                    raw_models = []
+                    for m in response.data:
+                        mid = getattr(m, "id", None) or (m.get("id") if isinstance(m, dict) else None)
+                        if mid:
+                            raw_models.append(mid)
+                    
+                    filtered = [
+                        m for m in raw_models 
+                        if "whisper" not in m.lower() and "guard" not in m.lower()
+                    ]
+                    
+                    preferred_defaults = ["meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"]
+                    ordered_models = []
+                    for pref in preferred_defaults:
+                        if pref in filtered:
+                            ordered_models.append(pref)
+                            filtered.remove(pref)
+                    
+                    ordered_models.extend(sorted(filtered))
+                    groq_models = ordered_models
+                except Exception:
+                    pass
+
+            if not groq_models:
+                groq_models = [
+                    "meta-llama/llama-4-scout-17b-16e-instruct",
+                    "openai/gpt-oss-120b",
+                    "openai/gpt-oss-20b",
+                    "llama-3.3-70b-versatile",
+                    "llama-3.1-8b-instant"
+                ]
+
+            groq_model_options = groq_models + ["Другая (ввести вручную)"]
+            
+            default_index = 0
+            for pref in ["meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b"]:
+                if pref in groq_model_options:
+                    default_index = groq_model_options.index(pref)
+                    break
+
+            selected_groq_option = st.selectbox("Модель Groq", groq_model_options, index=default_index, key="sidebar_groq_model")
+            if selected_groq_option == "Другая (ввести вручную)":
+                model_name = st.text_input("Введите название модели Groq", value="meta-llama/llama-4-scout-17b-16e-instruct", key="sidebar_groq_custom")
+            else:
+                model_name = selected_groq_option
+
+    st.markdown("---")
 
     # Clear chat history button for current chat
     if st.button("🧹 Очистить текущий чат", use_container_width=True):
@@ -543,14 +697,15 @@ with st.sidebar:
         save_chat(st.session_state.current_chat_id, current_title, [])
         st.rerun()
 
-st.title("Digidrali AI")
-st.markdown("Ваш персональный ИИ-помощник")
-
-# Quick suggestion buttons on empty welcome screen (DeepSeek style)
-selected_quick_prompt = None
-
 if not st.session_state.messages:
-    st.markdown("<div style='height: 16px;'></div>", unsafe_allow_html=True)
+    st.markdown("""
+        <div class="digidrali-welcome">
+            <div class="digidrali-title">Digidrali AI</div>
+            <div class="digidrali-subtitle">Ваш персональный ИИ-помощник</div>
+        </div>
+    """, unsafe_allow_html=True)
+    
+    st.markdown("<div class='digidrali-suggestions'>", unsafe_allow_html=True)
     q_col1, q_col2 = st.columns(2, gap="medium")
     
     with q_col1:
@@ -563,8 +718,12 @@ if not st.session_state.messages:
         if st.button("💻 Код и автоматизация", use_container_width=True):
             selected_quick_prompt = "Помоги написать или разобрать скрипт на Python, AutoLISP или настроить автоматизацию задачи. Спроси, что именно нужно сделать."
         if st.button("📝 Текст и задачи", use_container_width=True):
-            selected_quick_prompt = "Помоги составить план, написать текст, письмо или перевести материал. Спроси, какая задача стоит передо мной."
+            selected_quick_prompt = "Помоги составить план, написать текст, письмо или перевести материал. Спроси, какая задача стоит перед мной."
+    st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
+else:
+    st.title("Digidrali AI")
+    st.markdown("Ваш персональный ИИ-помощник")
 
 # Display existing chat messages
 for message in st.session_state.messages:
@@ -580,16 +739,16 @@ for message in st.session_state.messages:
                     if att.get("is_image"):
                         st.image(file_bytes, caption=att["name"], width=350)
                     else:
-                        st.markdown(f"📎 **Прикрепленный файл:** `{att['name']}` ({att['type']})")
+                        st.markdown(f"📄 **{att['name']}**")
                 except Exception:
-                    st.markdown(f"📎 **Файл:** `{att.get('name', 'file')}`")
+                    st.markdown(f"📄 **{att.get('name', 'file')}**")
 
 # Advanced unified chat input in DeepSeek style (st.chat_input with accept_file & accept_audio)
 prompt = st.chat_input(
     "Напишите задачу или задайте вопрос...",
     accept_file=True,
     accept_audio=True,
-    file_type=["wav", "mp3", "m4a", "ogg", "oga", "webm", "png", "jpg", "jpeg", "webp", "pdf", "txt", "py", "md", "csv", "json"]
+    file_type=["png", "jpg", "jpeg", "webp", "wav", "mp3", "m4a", "ogg", "oga", "webm", "pdf", "xlsx", "xls", "docx", "txt", "csv", "py", "lsp", "json", "md"]
 )
 
 if selected_quick_prompt:
@@ -639,7 +798,6 @@ if prompt is not None:
 
     if p_files:
         for f in p_files:
-            f_bytes = f.read() if hasattr(f, "read") else getattr(f, "getvalue", lambda: b"")()
             f_name = getattr(f, "name", "file")
             if f_name.lower().endswith(".oga"):
                 f_name = f_name[:-4] + ".ogg"
@@ -648,6 +806,7 @@ if prompt is not None:
             is_audio = f_name.lower().endswith(('.wav', '.mp3', '.m4a', '.ogg', '.webm')) or f_type.startswith("audio/")
             
             if is_audio:
+                f_bytes = f.read() if hasattr(f, "read") else getattr(f, "getvalue", lambda: b"")()
                 try:
                     if groq_api_key_input:
                         client = Groq(api_key=groq_api_key_input)
@@ -673,27 +832,33 @@ if prompt is not None:
             else:
                 is_img = f_type.startswith("image/") or f_name.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))
                 is_pdf = f_type == "application/pdf" or f_name.lower().endswith('.pdf')
-                is_text = not is_img and not is_pdf
                 
                 if is_img:
                     has_images = True
-                
-                b64_data = base64.b64encode(f_bytes).decode("utf-8")
-                attachments_meta.append({
-                    "name": f_name,
-                    "type": f_type,
-                    "data_b64": b64_data,
-                    "is_image": is_img,
-                    "is_pdf": is_pdf,
-                    "is_text": is_text
-                })
-                
-                if is_text:
-                    try:
-                        decoded_text = f_bytes.decode("utf-8", errors="ignore")
-                        text_attachments_content += f"\n\n--- Содержимое файла {f_name} ---\n{decoded_text}\n-------------------"
-                    except Exception:
-                        pass
+                    f_bytes = f.read() if hasattr(f, "read") else getattr(f, "getvalue", lambda: b"")()
+                    b64_data = base64.b64encode(f_bytes).decode("utf-8")
+                    attachments_meta.append({
+                        "name": f_name,
+                        "type": f_type,
+                        "data_b64": b64_data,
+                        "is_image": True,
+                        "is_pdf": False,
+                        "is_text": False
+                    })
+                else:
+                    # Document or code or script file -> use extract_document_text
+                    doc_text = extract_document_text(f)
+                    # For saving attachments meta without binary data (Requirement 4)
+                    attachments_meta.append({
+                        "name": f_name,
+                        "type": f_type,
+                        "data_b64": "",  # No binary data stored in history as requested
+                        "is_image": False,
+                        "is_pdf": is_pdf,
+                        "is_text": True
+                    })
+                    if doc_text:
+                        text_attachments_content += f"\n\n--- Содержимое документа / файла {f_name} ---\n{doc_text}\n--------------------------------------------"
 
     if provider == "Groq" and has_images:
         st.warning("⚠️ Вы прикрепили изображение, но выбран провайдер Groq. Для анализа изображений рекомендуется переключиться на провайдер Gemini в боковой панели.")
@@ -710,6 +875,9 @@ if prompt is not None:
             effective_prompt += f"\n{text_attachments_content}"
         else:
             effective_prompt = f"Пожалуйста, проанализируй прикрепленные файлы:{text_attachments_content}"
+
+    if not effective_prompt and has_images:
+        effective_prompt = "Проанализируй это изображение и опиши, что на нём, или помоги решить задачу с картинки."
 
     if not effective_prompt and not attachments_meta:
         st.stop()

@@ -3,5 +3,9 @@ groq
 google-genai
 python-dotenv
 pypdf
+openpyxl
+python-docx
 supabase
+pillow
+
 
