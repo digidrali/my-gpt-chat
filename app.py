@@ -54,12 +54,35 @@ st.components.v1.html("""
 # DeepSeek minimalist modern styling & Centered container & Hide streamlit header/footer/decoration
 st.markdown("""
 <style>
-    /* Hide standard top header, menu, decoration and footer while keeping sidebar toggle accessible */
-    #MainMenu {visibility: hidden;}
-    header[data-testid="stHeader"] {visibility: hidden;}
+    /* Make stHeader transparent so collapsedControl / collapse button remains visible, but hide right-side toolbar/menu */
+    header[data-testid="stHeader"] {
+        background: transparent !important;
+        visibility: visible !important;
+    }
+    #MainMenu, [data-testid="stToolbar"] {visibility: hidden !important;}
     footer {visibility: hidden;}
     [data-testid="stDecoration"] {display: none !important;}
     [data-testid="manage-app-button"], .stAppDeployButton, viewer-badge {display: none !important;}
+
+    /* Sidebar collapse / expand buttons styling */
+    [data-testid="collapsedControl"], [data-testid="stSidebarCollapseButton"] {
+        visibility: visible !important;
+        display: flex !important;
+        z-index: 999999 !important;
+    }
+    [data-testid="collapsedControl"] svg, [data-testid="stSidebarCollapseButton"] svg {
+        fill: #f0f0f0 !important;
+        color: #f0f0f0 !important;
+    }
+    [data-testid="collapsedControl"] button, [data-testid="stSidebarCollapseButton"] button {
+        background-color: rgba(47, 47, 47, 0.8) !important;
+        border: 1px solid rgba(255, 255, 255, 0.15) !important;
+        border-radius: 8px !important;
+    }
+    [data-testid="collapsedControl"] button:hover, [data-testid="stSidebarCollapseButton"] button:hover {
+        background-color: rgba(65, 65, 65, 0.95) !important;
+        border-color: rgba(255, 255, 255, 0.3) !important;
+    }
 
     /* Main container and layout */
     .stMainBlockContainer {
