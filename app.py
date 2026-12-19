@@ -29,7 +29,8 @@ os.makedirs(BASE_CHATS_DIR, exist_ok=True)
 st.set_page_config(
     page_title="Digidrali AI",
     page_icon="💬",
-    layout="centered"
+    layout="centered",
+    initial_sidebar_state="expanded"
 )
 
 # JavaScript snippet to clear "· Streamlit" from browser tab title
@@ -59,28 +60,41 @@ st.markdown("""
         background: transparent !important;
         visibility: visible !important;
     }
-    #MainMenu, [data-testid="stToolbar"] {visibility: hidden !important;}
-    footer {visibility: hidden;}
-    [data-testid="stDecoration"] {display: none !important;}
-    [data-testid="manage-app-button"], .stAppDeployButton, viewer-badge {display: none !important;}
+    [data-testid="stToolbar"], [data-testid="stDecoration"], #MainMenu, footer {
+        display: none !important;
+    }
+    [data-testid="manage-app-button"], .stAppDeployButton, viewer-badge {
+        display: none !important;
+    }
 
-    /* Sidebar collapse / expand buttons styling */
-    [data-testid="collapsedControl"], [data-testid="stSidebarCollapseButton"] {
+    /* Принудительно сделаем кнопку разворачивания сайдбара яркой и видимой поверх всех слоёв */
+    [data-testid="stExpandSidebarButton"], [data-testid="collapsedControl"] {
+        display: flex !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+        z-index: 999999 !important;
+        color: #ffffff !important;
+        background-color: #262626 !important;
+        border-radius: 8px !important;
+    }
+
+    /* Sidebar collapse button styling */
+    [data-testid="stSidebarCollapseButton"] {
         visibility: visible !important;
         display: flex !important;
         z-index: 999999 !important;
     }
-    [data-testid="collapsedControl"] svg, [data-testid="stSidebarCollapseButton"] svg {
-        fill: #f0f0f0 !important;
-        color: #f0f0f0 !important;
+    [data-testid="collapsedControl"] svg, [data-testid="stSidebarCollapseButton"] svg, [data-testid="stExpandSidebarButton"] svg {
+        fill: #ffffff !important;
+        color: #ffffff !important;
     }
-    [data-testid="collapsedControl"] button, [data-testid="stSidebarCollapseButton"] button {
-        background-color: rgba(47, 47, 47, 0.8) !important;
+    [data-testid="collapsedControl"] button, [data-testid="stSidebarCollapseButton"] button, [data-testid="stExpandSidebarButton"] button {
+        background-color: #262626 !important;
         border: 1px solid rgba(255, 255, 255, 0.15) !important;
         border-radius: 8px !important;
     }
-    [data-testid="collapsedControl"] button:hover, [data-testid="stSidebarCollapseButton"] button:hover {
-        background-color: rgba(65, 65, 65, 0.95) !important;
+    [data-testid="collapsedControl"] button:hover, [data-testid="stSidebarCollapseButton"] button:hover, [data-testid="stExpandSidebarButton"] button:hover {
+        background-color: #383838 !important;
         border-color: rgba(255, 255, 255, 0.3) !important;
     }
 
@@ -751,8 +765,7 @@ if not st.session_state.messages:
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
 else:
-    st.title("Digidrali AI")
-    st.markdown("Ваш персональный ИИ-помощник")
+    pass
 
 # Display existing chat messages
 for message in st.session_state.messages:
