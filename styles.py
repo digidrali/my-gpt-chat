@@ -74,7 +74,7 @@ def apply_custom_styles() -> None:
                     });
                 });
 
-                const allElements = doc.querySelectorAll('button, a, div, span');
+                const allElements = doc.querySelectorAll('button, a');
                 allElements.forEach(el => {
                     if (el.closest('.stChatInput') || el.closest('[data-testid="stSidebar"]')) return;
                     const text = (el.textContent || '').trim();
