@@ -7,5 +7,7 @@ openpyxl
 python-docx
 supabase
 pillow
+duckduckgo-search
+
 
 

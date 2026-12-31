@@ -1,15 +1,9 @@
-"""
-Логика ИИ и промпты (ai_client.py)
-----------------------------------
-Модуль содержит системный промпт с инструкциями по чистоте форматирования
-и функцию генерации ответов для моделей Groq и Gemini (включая прямую передачу PDF и изображений).
-"""
-
 import base64
 import streamlit as st
 from groq import Groq
 from google import genai
 from google.genai import types
+from duckduckgo_search import DDGS
 
 SYSTEM_PROMPT = (
     "Ты — Digidrali AI, персональный ИИ-помощник пользователя. "
@@ -24,6 +18,35 @@ SYSTEM_PROMPT = (
 )
 
 
+def _perform_web_search(query: str) -> str:
+    """Выполняет бесплатный поиск в интернете через DuckDuckGo для получения актуальных данных."""
+    try:
+        results = []
+        with DDGS() as ddgs:
+            for r in ddgs.text(query, max_results=4, region="ru-ru"):
+                title = r.get("title", "")
+                body = r.get("body", "")
+                href = r.get("href", "")
+                if title or body:
+                    results.append(f"- {title}: {body} ({href})")
+        if results:
+            return "\n".join(results)
+    except Exception:
+        try:
+            results = []
+            with DDGS() as ddgs:
+                for r in ddgs.text(query, max_results=3):
+                    title = r.get("title", "")
+                    body = r.get("body", "")
+                    if title or body:
+                        results.append(f"- {title}: {body}")
+            if results:
+                return "\n".join(results)
+        except Exception:
+            pass
+    return ""
+
+
 def generate_ai_response(
     provider: str,
     model_name: str,
@@ -32,8 +55,21 @@ def generate_ai_response(
     gemini_api_key: str,
     response_placeholder
 ) -> str:
-    """Генерирует потоковый ответ от выбранного ИИ-провайдера (Groq или Gemini) с поддержкой вложений."""
+    """Генерирует потоковый ответ от выбранного ИИ-провайдера (Groq или Gemini) с поддержкой веб-поиска и вложений."""
     full_response = ""
+
+    latest_user_message = ""
+    for m in reversed(messages):
+        if m.get("role") == "user":
+            latest_user_message = m.get("content", "").lower()
+            break
+
+    search_keywords = [
+        "погода", "курс", "доллар", "евро", "биткоин", "крипт", "новости", 
+        "сегодня", "сейчас", "цена", "актуальн", "сводк", "событи", "вчера",
+        "weather", "news", "price", "rate", "usd", "eur", "btc"
+    ]
+    needs_search = any(kw in latest_user_message for kw in search_keywords)
 
     if provider == "Groq":
         if not groq_api_key:
@@ -45,8 +81,15 @@ def generate_ai_response(
             if SYSTEM_PROMPT:
                 messages_payload.append({"role": "system", "content": SYSTEM_PROMPT})
             
+            search_context = ""
+            if needs_search and latest_user_message:
+                search_context = _perform_web_search(latest_user_message)
+
             for m in messages:
-                messages_payload.append({"role": m["role"], "content": m["content"]})
+                content = m["content"]
+                if m == messages[-1] and search_context:
+                    content = f"[Актуальная веб-информация из интернета на текущий момент]:\n{search_context}\n\n[Запрос пользователя]: {content}"
+                messages_payload.append({"role": m["role"], "content": content})
 
             stream = client.chat.completions.create(
                 model=model_name,
@@ -71,12 +114,18 @@ def generate_ai_response(
             client = genai.Client(api_key=gemini_api_key)
             contents = []
 
-            for m in messages:
+            for idx, m in enumerate(messages):
                 role = "user" if m["role"] == "user" else "model"
                 parts = []
                 
-                if m.get("content"):
-                    parts.append(types.Part.from_text(text=m["content"]))
+                text_content = m.get("content", "")
+                if idx == len(messages) - 1 and needs_search and role == "user":
+                    search_context = _perform_web_search(text_content)
+                    if search_context:
+                        text_content = f"[Актуальная веб-информация из интернета на текущий момент]:\n{search_context}\n\n[Запрос пользователя]: {text_content}"
+
+                if text_content:
+                    parts.append(types.Part.from_text(text=text_content))
                     
                 if m.get("attachments") and role == "user":
                     for att in m["attachments"]:
@@ -100,7 +149,11 @@ def generate_ai_response(
                     )
                 )
 
-            config = types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT)
+            tools = [types.Tool(google_search=types.GoogleSearch())]
+            config = types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                tools=tools
+            )
 
             response_stream = client.models.generate_content_stream(
                 model=model_name,
@@ -117,3 +170,5 @@ def generate_ai_response(
             st.error(f"Ошибка при работе с Gemini: {e}")
 
     return full_response
+
+
