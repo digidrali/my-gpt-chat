@@ -47,6 +47,45 @@ def _perform_web_search(query: str) -> str:
     return ""
 
 
+def _call_groq(
+    model_name: str,
+    messages: list,
+    groq_api_key: str,
+    response_placeholder,
+    search_context: str = ""
+) -> str:
+    """Вызывает Groq API и возвращает сгенерированный текст."""
+    if not groq_api_key:
+        st.error("Пожалуйста, укажите Groq API Key в боковой панели или в файле .env")
+        return ""
+    
+    client = Groq(api_key=groq_api_key)
+    messages_payload = []
+    if SYSTEM_PROMPT:
+        messages_payload.append({"role": "system", "content": SYSTEM_PROMPT})
+    
+    for idx, m in enumerate(messages):
+        content = m["content"]
+        if idx == len(messages) - 1 and search_context:
+            content = f"[Актуальная веб-информация из интернета на текущий момент]:\n{search_context}\n\n[Запрос пользователя]: {content}"
+        messages_payload.append({"role": m["role"], "content": content})
+
+    stream = client.chat.completions.create(
+        model=model_name,
+        messages=messages_payload,
+        stream=True
+    )
+
+    full_response = ""
+    for chunk in stream:
+        content = chunk.choices[0].delta.content
+        if content:
+            full_response += content
+            response_placeholder.markdown(full_response + "▌")
+    response_placeholder.markdown(full_response)
+    return full_response
+
+
 def generate_ai_response(
     provider: str,
     model_name: str,
@@ -55,7 +94,7 @@ def generate_ai_response(
     gemini_api_key: str,
     response_placeholder
 ) -> str:
-    """Генерирует потоковый ответ от выбранного ИИ-провайдера (Groq или Gemini) с поддержкой веб-поиска и вложений."""
+    """Генерирует потоковый ответ от выбранного ИИ-провайдера (Groq или Gemini) с поддержкой единого веб-поиска DuckDuckGo и автоматического резервного переключения на Groq при ошибке 429/квоты у Gemini."""
     full_response = ""
 
     latest_user_message = ""
@@ -70,41 +109,13 @@ def generate_ai_response(
         "weather", "news", "price", "rate", "usd", "eur", "btc"
     ]
     needs_search = any(kw in latest_user_message for kw in search_keywords)
+    
+    search_context = ""
+    if needs_search and latest_user_message:
+        search_context = _perform_web_search(latest_user_message)
 
     if provider == "Groq":
-        if not groq_api_key:
-            st.error("Пожалуйста, укажите Groq API Key в боковой панели или в файле .env")
-            return ""
-        try:
-            client = Groq(api_key=groq_api_key)
-            messages_payload = []
-            if SYSTEM_PROMPT:
-                messages_payload.append({"role": "system", "content": SYSTEM_PROMPT})
-            
-            search_context = ""
-            if needs_search and latest_user_message:
-                search_context = _perform_web_search(latest_user_message)
-
-            for m in messages:
-                content = m["content"]
-                if m == messages[-1] and search_context:
-                    content = f"[Актуальная веб-информация из интернета на текущий момент]:\n{search_context}\n\n[Запрос пользователя]: {content}"
-                messages_payload.append({"role": m["role"], "content": content})
-
-            stream = client.chat.completions.create(
-                model=model_name,
-                messages=messages_payload,
-                stream=True
-            )
-
-            for chunk in stream:
-                content = chunk.choices[0].delta.content
-                if content:
-                    full_response += content
-                    response_placeholder.markdown(full_response + "▌")
-            response_placeholder.markdown(full_response)
-        except Exception as e:
-            st.error(f"Ошибка при работе с Groq: {e}")
+        return _call_groq(model_name, messages, groq_api_key, response_placeholder, search_context)
 
     elif provider == "Gemini":
         if not gemini_api_key:
@@ -119,10 +130,8 @@ def generate_ai_response(
                 parts = []
                 
                 text_content = m.get("content", "")
-                if idx == len(messages) - 1 and needs_search and role == "user":
-                    search_context = _perform_web_search(text_content)
-                    if search_context:
-                        text_content = f"[Актуальная веб-информация из интернета на текущий момент]:\n{search_context}\n\n[Запрос пользователя]: {text_content}"
+                if idx == len(messages) - 1 and search_context and role == "user":
+                    text_content = f"[Актуальная веб-информация из интернета на текущий момент]:\n{search_context}\n\n[Запрос пользователя]: {text_content}"
 
                 if text_content:
                     parts.append(types.Part.from_text(text=text_content))
@@ -149,10 +158,8 @@ def generate_ai_response(
                     )
                 )
 
-            tools = [types.Tool(google_search=types.GoogleSearch())]
             config = types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                tools=tools
+                system_instruction=SYSTEM_PROMPT
             )
 
             response_stream = client.models.generate_content_stream(
@@ -166,8 +173,16 @@ def generate_ai_response(
                     full_response += chunk.text
                     response_placeholder.markdown(full_response + "▌")
             response_placeholder.markdown(full_response)
+            return full_response
+
         except Exception as e:
-            st.error(f"Ошибка при работе с Gemini: {e}")
+            err_str = str(e).lower()
+            if "429" in err_str or "quota" in err_str or "resource_exhausted" in err_str or "rate limit" in err_str or "rate_limit_exceeded" in err_str:
+                st.warning("⚠️ Превышена квота Gemini (ошибка 429). Автоматическое переключение на Groq (llama-3.3-70b-versatile)...")
+                return _call_groq("llama-3.3-70b-versatile", messages, groq_api_key, response_placeholder, search_context)
+            else:
+                st.error(f"Ошибка при работе с Gemini: {e}")
+                return ""
 
     return full_response
 
