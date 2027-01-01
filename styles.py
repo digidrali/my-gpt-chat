@@ -1,22 +1,142 @@
+"""
+Оформление и интерфейс (styles.py)
+----------------------------------
+Модуль содержит кастомные стили CSS в стиле DeepSeek и правила скрытия бейджей.
+"""
+
 import streamlit as st
 
 
 def apply_custom_styles() -> None:
+    """Применяет кастомные стили интерфейса и JavaScript для управления заголовком и скрытия элементов Streamlit Cloud."""
+    st.components.v1.html(
+        """
+    <script>
+        function clearStreamlitSuffix() {
+            try {
+                if (window.parent && window.parent.document && window.parent.document.title) {
+                    if (window.parent.document.title.includes("· Streamlit")) {
+                        window.parent.document.title = "Digidrali AI";
+                    }
+                }
+            } catch(e) {}
+            try {
+                if (window.document && window.document.title) {
+                    if (window.document.title.includes("· Streamlit")) {
+                        window.document.title = "Digidrali AI";
+                    }
+                }
+            } catch(e) {}
+        }
+
+        function injectHideStyles(doc) {
+            try {
+                if (!doc || doc.getElementById('digidrali-hide-badges')) return;
+                const styleEl = doc.createElement('style');
+                styleEl.id = 'digidrali-hide-badges';
+                styleEl.innerHTML = `
+                    [data-testid="manage-app-button"],
+                    .stAppDeployButton,
+                    viewer-badge,
+                    [class*="viewerBadge"],
+                    [class*="StatusWidget"],
+                    a[href*="streamlit.io/cloud"],
+                    button[title*="Manage app"] {
+                        display: none !important;
+                        visibility: hidden !important;
+                        opacity: 0 !important;
+                        pointer-events: none !important;
+                    }
+                `;
+                (doc.head || doc.documentElement).appendChild(styleEl);
+            } catch(e) {}
+        }
+
+        function removeBadgesDOM(doc) {
+            try {
+                if (!doc) return;
+                const selectors = [
+                    '[data-testid="manage-app-button"]',
+                    '.stAppDeployButton',
+                    'viewer-badge',
+                    '[class*="viewerBadge"]',
+                    '[class*="StatusWidget"]',
+                    'a[href*="streamlit.io/cloud"]',
+                    'button[title*="Manage app"]'
+                ];
+                
+                selectors.forEach(sel => {
+                    const els = doc.querySelectorAll(sel);
+                    els.forEach(el => {
+                        if (!el.closest('.stChatInput') && !el.closest('[data-testid="stSidebar"]')) {
+                            el.remove();
+                        }
+                    });
+                });
+
+                const allElements = doc.querySelectorAll('button, a');
+                allElements.forEach(el => {
+                    if (el.closest('.stChatInput') || el.closest('[data-testid="stSidebar"]')) return;
+                    const text = (el.textContent || '').trim();
+                    const title = (el.getAttribute('title') || '').toLowerCase();
+                    const ariaLabel = (el.getAttribute('aria-label') || '').toLowerCase();
+                    
+                    if (
+                        title.includes('manage app') ||
+                        ariaLabel.includes('manage app') ||
+                        text === 'Manage app' ||
+                        text.includes('Hosted with Streamlit')
+                    ) {
+                        el.remove();
+                    }
+                });
+            } catch(e) {}
+        }
+
+        function runAll() {
+            clearStreamlitSuffix();
+            try {
+                injectHideStyles(document);
+                removeBadgesDOM(document);
+            } catch(e) {}
+            try {
+                if (window.parent && window.parent.document) {
+                    injectHideStyles(window.parent.document);
+                    removeBadgesDOM(window.parent.document);
+                }
+            } catch(e) {}
+        }
+
+        runAll();
+        setInterval(runAll, 300);
+
+        const observer = new MutationObserver(runAll);
+        try {
+            if (window.document) {
+                observer.observe(window.document.documentElement || window.document.body, { subtree: true, childList: true, characterData: true });
+            }
+        } catch(e) {}
+        try {
+            if (window.parent && window.parent.document) {
+                observer.observe(window.parent.document.documentElement || window.parent.document.body, { subtree: true, childList: true, characterData: true });
+            }
+        } catch(e) {}
+    </script>
+    """,
+        height=0,
+    )
+
+
     st.markdown(
         """
     <style>
-        [data-testid="stDecoration"], #MainMenu, footer {
+        [data-testid="stDecoration"], .viewerBadge_container__r5tak, .styles_viewerBadge__CvC9N, footer, #MainMenu {
             display: none !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
         }
-        [data-testid="manage-app-button"],
-        .stAppDeployButton,
-        viewer-badge,
-        .viewerBadge_container__r5tak,
-        a[href*="streamlit.io/cloud"],
-        iframe[title*="streamlit"],
-        div[class*="viewerBadge"],
-        button[title*="Manage app"],
-        [class*="StatusWidget"] {
+        [data-testid="manage-app-button"], .stAppDeployButton, viewer-badge, .viewerBadge_container__r5tak, a[href*="streamlit.io/cloud"], iframe[title*="streamlit"], div[class*="viewerBadge"], button[title*="Manage app"], [class*="StatusWidget"] {
             display: none !important;
             visibility: hidden !important;
             opacity: 0 !important;
